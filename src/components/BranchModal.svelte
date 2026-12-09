@@ -196,11 +196,21 @@
       e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-branch-row]")
     );
     if (rows.length === 0) return;
+    const cols = Math.max(
+      1,
+      getComputedStyle(e.currentTarget).gridTemplateColumns.split(" ").filter(Boolean).length
+    );
     const activeIdx = rows.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      (rows[Math.min(activeIdx + 1, rows.length - 1)] ?? rows[0]).focus({ preventScroll: false });
+      (rows[Math.min(activeIdx + cols, rows.length - 1)] ?? rows[0]).focus({ preventScroll: false });
     } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      (rows[Math.max(activeIdx - cols, 0)] ?? rows[rows.length - 1]).focus({ preventScroll: false });
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      (rows[Math.min(activeIdx + 1, rows.length - 1)] ?? rows[0]).focus({ preventScroll: false });
+    } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       (rows[Math.max(activeIdx - 1, 0)] ?? rows[rows.length - 1]).focus({ preventScroll: false });
     } else if (e.key === "Home") {
@@ -455,6 +465,17 @@
         },
       });
       items.push({
+        label: t("ctx.branch.mergeInto", { target: formatBranchDisplay(currentBranch) }),
+        onSelect: () => handleMergeBranch(b.name),
+      });
+      items.push({
+        label: t("ctx.branch.rebaseOnto", {
+          current: formatBranchDisplay(currentBranch),
+          target: b.name,
+        }),
+        onSelect: () => handleRebase(b.name),
+      });
+      items.push({
         label: t("ctx.branch.copyName"),
         onSelect: () => {
           void copyTextToClipboard(
@@ -561,15 +582,15 @@
 >
   <div
     class="modal-dialog branch-modal-dialog"
-    style="--modal-w: 510px;"
+    style="--modal-w: 720px;"
     role="dialog"
     aria-modal="true"
     aria-labelledby="branch-modal-title"
   >
     <div class="modal-header">
       <span id="branch-modal-title">{t("branchModal.title")}</span>
-      <button type="button" class="icon-btn compact" onclick={onClose} aria-label={t("common.closeDialog")}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <button type="button" class="icon-btn" onclick={onClose} aria-label={t("common.closeDialog")}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z" />
         </svg>
       </button>
@@ -770,9 +791,9 @@
                     focusedBranchName = null;
                   }
                 }}
-                style="flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 6px;"
+                style="flex: 1; min-width: 0; max-width: 100%; text-align: left; display: flex; align-items: center; gap: 6px;"
               >
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; {b.is_current ? 'font-weight: 600;' : ''}">
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; {b.is_current ? 'font-weight: 600;' : ''}">
                   {b.name}
                 </span>
                 {#if b.is_remote}
@@ -985,7 +1006,42 @@
     flex-shrink: 1;
     min-height: 96px;
     max-height: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px;
+    align-content: start;
   }
+  .branch-modal-dialog :global(.list-box > div:only-child) {
+    grid-column: 1 / -1;
+  }
+  .branch-modal-dialog :global(.list-row) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-panel);
+    min-width: 0;
+  }
+  .branch-modal-dialog :global(.list-row.is-active) {
+    background-color: var(--bg-selected);
+  }
+
+  .branch-modal-dialog :global(.branch-row-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+
+  @media (max-width: 480px) {
+    .branch-modal-dialog :global(.list-box) {
+      grid-template-columns: 1fr;
+    }
+  }
+
 
   @media (max-height: 480px) {
     .branch-modal-dialog :global(.modal-body) {

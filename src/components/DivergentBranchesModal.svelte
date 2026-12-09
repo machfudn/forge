@@ -59,7 +59,9 @@
       await onPullMerge();
       onClose();
     } catch (err) {
-      actionError = String(err);
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        actionError = String(err);
+      }
     } finally {
       isMerging = false;
     }

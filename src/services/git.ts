@@ -299,9 +299,10 @@ export async function renameBranch(
 
 export async function mergeBranch(
   repo: string,
-  targetBranch: string
+  targetBranch: string,
+  message?: string
 ): Promise<string> {
-  return invoke<string>("merge_branch", { repo, targetBranch });
+  return invoke<string>("merge_branch", { repo, targetBranch, message: message?.trim() ? message.trim() : undefined });
 }
 
 export async function abortMerge(repo: string): Promise<void> {
@@ -378,9 +379,10 @@ export async function fetchAllRemotes(repo: string): Promise<string> {
 export async function gitPull(
   repo: string,
   remote?: string,
-  branch?: string
+  branch?: string,
+  message?: string
 ): Promise<string> {
-  return invoke<string>("git_pull", { repo, remote, branch });
+  return invoke<string>("git_pull", { repo, remote, branch, message: message?.trim() ? message.trim() : undefined });
 }
 
 export async function gitPush(
