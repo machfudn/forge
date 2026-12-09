@@ -1086,7 +1086,16 @@
   }
 </script>
 
-<svelte:window onkeydown={handleHistoryKeydown} />
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape" && selectedSha && !isColumnSettingsOpen && !tagFilterOpen) {
+      selectedSha = null;
+      selectedDetail = null;
+      return;
+    }
+    handleHistoryKeydown(e);
+  }}
+/>
 
 {#if commits.length === 0}
   <div class="empty-state">
