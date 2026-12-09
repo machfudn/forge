@@ -211,8 +211,37 @@ pub async fn list_branches(repo: String) -> Result<Vec<BranchInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn switch_branch(repo: String, branch_name: String) -> Result<(), String> {
-    run_blocking(move || git::switch_branch(&repo, &branch_name)).await
+pub async fn get_portable_local_commits(
+    repo: String,
+    target_branch: String,
+) -> Result<Vec<git::LocalCommitSummary>, String> {
+    run_blocking(move || git::get_portable_local_commits(&repo, &target_branch)).await
+}
+
+#[tauri::command]
+pub async fn switch_branch(
+    repo: String,
+    branch_name: String,
+    options: Option<git::SwitchBranchOptions>,
+) -> Result<git::SwitchBranchResult, String> {
+    run_blocking(move || git::switch_branch(&repo, &branch_name, options)).await
+}
+
+#[tauri::command]
+pub async fn preview_branch_switch(
+    repo: String,
+    branch_name: String,
+) -> Result<git::BranchSwitchPreview, String> {
+    run_blocking(move || git::preview_branch_switch(&repo, &branch_name)).await
+}
+
+#[tauri::command]
+pub async fn switch_branch_with_carry(
+    repo: String,
+    branch_name: String,
+    carry_mode: String,
+) -> Result<git::BranchSwitchOutcome, String> {
+    run_blocking(move || git::switch_branch_with_carry(&repo, &branch_name, &carry_mode)).await
 }
 
 #[tauri::command]
