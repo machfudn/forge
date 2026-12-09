@@ -97,6 +97,53 @@ export interface BranchInfo {
   remote_name?: string | null;
 }
 
+export interface LocalCommitInfo {
+  sha: string;
+  short_sha: string;
+  summary: string;
+  is_merge: boolean;
+}
+
+export interface BranchSwitchPreview {
+  source_branch: string;
+  target_branch: string;
+  dirty_files: string[];
+  local_commits: LocalCommitInfo[];
+  changed_files: string[];
+  changed_count: number;
+  overlapping_files: string[];
+}
+
+export type BranchCarryMode = "both" | "files_only" | "commits_only" | "neither" | "direct";
+
+export interface BranchSwitchOutcome {
+  target_branch: string;
+  carried_files: boolean;
+  carried_commits: number;
+  stash_ref: string | null;
+  warnings: string[];
+}
+
+export interface SwitchBranchOptions {
+  carryFiles: boolean;
+  carryCommits: boolean;
+  commitHashes?: string[];
+}
+
+export interface SwitchBranchResult {
+  switchedTo: string;
+  stashed: boolean;
+  restoredFiles: boolean;
+  carriedCommits: number;
+  conflictMessage: string | null;
+}
+
+export interface LocalCommitSummary {
+  hash: string;
+  shortHash: string;
+  subject: string;
+}
+
 export interface RemoteInfo {
   name: string;
   url: string;

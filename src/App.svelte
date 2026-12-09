@@ -9,6 +9,9 @@
     AppRuntimeInfo,
     AppUpdateInfo,
     BranchInfo,
+    BranchCarryMode,
+    BranchSwitchOutcome,
+    BranchSwitchPreview,
     CommitInfo,
     DiagnosticReport,
     FileEntry,
@@ -47,6 +50,7 @@
   import SecretProtectionModal from "./components/SecretProtectionModal.svelte";
   import ProtectedBranchModal from "./components/ProtectedBranchModal.svelte";
   import StashPromptModal from "./components/StashPromptModal.svelte";
+  import BranchSwitchCarryModal from "./components/BranchSwitchCarryModal.svelte";
   import PullFirstModal from "./components/PullFirstModal.svelte";
   import LargeFileModal from "./components/LargeFileModal.svelte";
   import SamlAuthModal from "./components/SamlAuthModal.svelte";
@@ -55,6 +59,7 @@
   import CommandPalette, { type PaletteCommand } from "./components/CommandPalette.svelte";
   import ProviderIcon from "./components/ProviderIcon.svelte";
   import { joinRepoPath, openExternalUrl, pathBaseName } from "./utils/path";
+  import { previousBranch, recordRecentBranch } from "./utils/branchPrefs";
   import {
     isSshConnectionError,
     isSshRemoteUrl,
@@ -209,6 +214,18 @@
     repo: "",
     files: [],
     operationName: "Pull",
+  });
+  let branchCarryState = $state<{
+    open: boolean;
+    repo: string;
+    target: string;
+    preview: BranchSwitchPreview | null;
+    resolve?: (outcome: BranchSwitchOutcome | null) => void;
+  }>({
+    open: false,
+    repo: "",
+    target: "",
+    preview: null,
   });
   let pullFirstModalState = $state<{
     open: boolean;
@@ -2902,16 +2919,107 @@
     ]);
   }
 
-  async function handleSwitchBranch(name: string) {
-    if (!activeRepo) return;
+  async function finishBranchSwitch(repo: string, outcome: BranchSwitchOutcome) {
+    // Record outgoing first so previousBranch(new current) resolves to it;
+    // currentStatus still holds the outgoing branch until loadRepo below.
+    const outgoing = currentStatus?.branch;
+    if (outgoing && outgoing !== outcome.target_branch) {
+      recordRecentBranch(repo, outgoing);
+    }
+    recordRecentBranch(repo, outcome.target_branch);
+    await loadRepo(repo);
+    commits = await gitService.getCommitHistory(repo, commitHistoryLimit, allBranches);
+  }
+
+  async function requestBranchSwitch(
+    name: string,
+    opts?: { bypassDialog?: boolean }
+  ): Promise<BranchSwitchOutcome | null> {
+    if (!activeRepo || name === currentStatus?.branch) return null;
+    const repo = activeRepo;
+    if (opts?.bypassDialog) {
+      try {
+        const outcome = await gitService.switchBranchWithCarry(repo, name, "direct");
+        await finishBranchSwitch(repo, outcome);
+        setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+        return outcome;
+      } catch (err) {
+        setStatus(String(err), true);
+        return null;
+      }
+    }
+    let preview: BranchSwitchPreview;
     try {
-      setStatus(t("branchModal.switchingStatus", { name }));
-      await gitService.switchBranch(activeRepo, name);
-      await loadRepo(activeRepo);
-      commits = await gitService.getCommitHistory(activeRepo, commitHistoryLimit, allBranches);
+      preview = await gitService.previewBranchSwitch(repo, name);
+    } catch (err) {
+      setStatus(String(err), true);
+      return null;
+    }
+    if (preview.dirty_files.length === 0 && preview.local_commits.length === 0) {
+      try {
+        const outcome = await gitService.switchBranchWithCarry(repo, name, "neither");
+        await finishBranchSwitch(repo, outcome);
+        setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+        return outcome;
+      } catch (err) {
+        setStatus(String(err), true);
+        return null;
+      }
+    }
+    return new Promise<BranchSwitchOutcome | null>((resolve) => {
+      branchCarryState = { open: true, repo, target: name, preview, resolve };
+    });
+  }
+
+  async function handleBranchCarry(mode: BranchCarryMode) {
+    const { repo, target, resolve } = branchCarryState;
+    // Failure throws: modal catches it, shows the error, and stays open.
+    const outcome = await gitService.switchBranchWithCarry(repo, target, mode);
+    branchCarryState.open = false;
+    await finishBranchSwitch(repo, outcome);
+    if (outcome.warnings.length > 0) {
+      setStatus(outcome.warnings.join(" "), true);
+    } else if (outcome.carried_files && outcome.carried_commits > 0) {
+      setStatus(
+        t("branchSwitch.carriedBoth", {
+          name: outcome.target_branch,
+          commits: outcome.carried_commits,
+        })
+      );
+    } else if (outcome.carried_files) {
+      setStatus(t("branchSwitch.carriedFiles", { name: outcome.target_branch }));
+    } else if (outcome.carried_commits > 0) {
+      setStatus(
+        t("branchSwitch.carriedCommits", {
+          name: outcome.target_branch,
+          commits: outcome.carried_commits,
+        })
+      );
+    } else {
+      setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+    }
+    resolve?.(outcome);
+  }
+
+  function handleBranchCarryClose() {
+    const resolve = branchCarryState.resolve;
+    branchCarryState = { ...branchCarryState, open: false, resolve: undefined };
+    resolve?.(null);
+  }
+
+  async function handleCarryOpenWorktree(preview: BranchSwitchPreview) {
+    const path = `${activeRepo}-wt-${preview.target_branch.replace(/\//g, "-")}`;
+    try {
+      await gitService.addWorktree(activeRepo, path, preview.target_branch, false);
+      await gitService.openInFileManager(path);
+      setStatus(t("branchSwitch.worktreeOpened", { path }));
     } catch (err) {
       setStatus(String(err), true);
     }
+  }
+
+  async function handleSwitchBranch(name: string) {
+    await requestBranchSwitch(name);
   }
 
   function handleHistoryBranchContextMenu(
@@ -3578,6 +3686,18 @@
         }
       }
 
+      const prevBranchName = previousBranch(activeRepo, currentStatus?.branch ?? "");
+      if (prevBranchName && prevBranchName !== currentStatus?.branch) {
+        cmds.push({
+          id: "switch-previous-branch",
+          category: "Branch",
+          label: t("palette.switchPreviousBranch", { name: prevBranchName }),
+          keywords: ["branch", "checkout", "previous", "switch"],
+          action: async () => {
+            await requestBranchSwitch(prevBranchName);
+          },
+        });
+      }
       // Branches (Deep Branch Search)
       for (const b of branches) {
         const isCurrent = b.is_current;
@@ -3597,8 +3717,7 @@
           keywords: ["branch", "checkout", "switch", b.name],
           action: async () => {
             if (isCurrent) return;
-            await gitService.switchBranch(activeRepo, b.name);
-            await loadRepo(activeRepo);
+            await requestBranchSwitch(b.name);
           },
         });
       }
@@ -4521,8 +4640,7 @@
     {isLoadingBranches}
     initialRenameBranch={branchModalInitialRename}
     onInspectBranch={inspectBranchDivergence}
-    hasDirtyFiles={currentStatus.files.length > 0}
-    dirtyFileCount={currentStatus.files.length}
+    onSwitchBranch={(name, opts) => requestBranchSwitch(name, opts)}
     {hasRemote}
     hasCommits={currentStatus.has_commits}
     onClose={() => {
@@ -4808,6 +4926,15 @@
     stashPromptModalState.open = false;
   }}
   onStashAndProceed={handleStashAndProceed}
+/>
+
+<BranchSwitchCarryModal
+  open={branchCarryState.open}
+  repo={branchCarryState.repo}
+  preview={branchCarryState.preview}
+  onClose={handleBranchCarryClose}
+  onCarry={handleBranchCarry}
+  onOpenWorktree={handleCarryOpenWorktree}
 />
 
 <PullFirstModal

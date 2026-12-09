@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { AheadBehind, BranchInfo } from "../types/git";
+  import { onDestroy } from "svelte";
+  import type { AheadBehind, BranchInfo, BranchSwitchPreview } from "../types/git";
   import * as gitService from "../services/git";
   import { formatBranchDisplay, t } from "../i18n/index.svelte";
   import {
@@ -7,6 +8,12 @@
     openContextMenu,
     type ContextMenuItem,
   } from "../lib/contextMenu.svelte";
+  import {
+    loadPinnedBranches,
+    loadRecentBranches,
+    previousBranch as findPreviousBranch,
+    togglePinnedBranch,
+  } from "../utils/branchPrefs";
   interface Props {
     activeRepo: string;
     currentBranch: string;
@@ -14,8 +21,7 @@
     branchDivergenceMap: Record<string, AheadBehind>;
     isLoadingBranches?: boolean;
     onInspectBranch?: (branchName: string) => void;
-    hasDirtyFiles: boolean;
-    dirtyFileCount: number;
+    onSwitchBranch: (name: string, opts?: { bypassDialog?: boolean }) => Promise<unknown>;
     hasRemote: boolean;
     hasCommits: boolean;
     initialRenameBranch?: string;
@@ -44,8 +50,7 @@
     branchDivergenceMap,
     isLoadingBranches = false,
     onInspectBranch,
-    hasDirtyFiles,
-    dirtyFileCount,
+    onSwitchBranch,
     hasRemote,
     hasCommits,
     initialRenameBranch,
@@ -71,6 +76,39 @@
   let inlineError = $state("");
   let branchFilterTab = $state<"all" | "local" | "remote">("all");
   let isFetchingBranches = $state(false);
+  let recentBranches = $state<string[]>([]);
+  let pinnedBranches = $state<string[]>([]);
+  let previewCache = $state<{ name: string; preview: BranchSwitchPreview } | null>(null);
+  let previewPending: string | null = null;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    recentBranches = loadRecentBranches(activeRepo);
+    pinnedBranches = loadPinnedBranches(activeRepo);
+    previewCache = null;
+  });
+
+  const prevBranch = $derived.by(() => {
+    void recentBranches;
+    return findPreviousBranch(activeRepo, currentBranch);
+  });
+
+  const recentChips = $derived(recentBranches.filter((b) => b !== currentBranch && branches.some((x) => x.name === b)).slice(0, 5));
+  const showChips = $derived(branchFilterTab === "all" && !branchSearch.trim() && recentChips.length > 0);
+
+  const activePreview = $derived.by(() => {
+    const name = focusedBranchName ?? hoveredBranchName;
+    return previewCache && previewCache.name === name && name !== currentBranch ? previewCache.preview : undefined;
+  });
+
+  $effect(() => {
+    void branches;
+    previewCache = null;
+  });
+
+  onDestroy(() => {
+    if (previewTimer) clearTimeout(previewTimer);
+  });
 
   let renameTargetBranch = $derived(branches.find((b) => b.name === branchToRename));
 
@@ -102,8 +140,13 @@
         : branchFilterTab === "remote"
           ? remoteBranches
           : unifiedBranches;
-    if (!q) return pool;
-    return pool.filter((b) => b.name.toLowerCase().includes(q));
+    const filtered = q ? pool.filter((b) => b.name.toLowerCase().includes(q)) : pool;
+    if (branchFilterTab === "remote" || pinnedBranches.length === 0) return filtered;
+    const pinnedSet = new Set(pinnedBranches);
+    return [
+      ...filtered.filter((b) => pinnedSet.has(b.name)),
+      ...filtered.filter((b) => !pinnedSet.has(b.name)),
+    ];
   });
 
   async function handleFetchAllBranches() {
@@ -122,47 +165,62 @@
   }
 
 
-  async function handleSwitchBranch(name: string) {
-    if (hasDirtyFiles) {
-      onRequestConfirm(
-        t("branchModal.smartStashTitle"),
-        t("branchModal.smartStashMsg", { count: dirtyFileCount, name }),
-        async () => {
-          try {
-            onStatus(t("branchModal.stashingStatus"));
-            await gitService.gitStashSave(activeRepo, t("branchModal.autoStashMsg", { name }));
-            onStatus(t("branchModal.switchingStatus", { name }));
-            await gitService.switchBranch(activeRepo, name);
-            onStatus(t("branchModal.switchedWithStash", { name }));
-            await onReloadRepo();
-            onClose();
-          } catch (err) {
-            onStatus(String(err), true);
-          }
-        },
-        false
-      );
-      return;
-    }
+  async function handleSwitchBranch(name: string, opts?: { bypassDialog?: boolean }) {
+    inlineError = "";
+    const ok = await onSwitchBranch(name, opts);
+    if (ok) onClose();
+  }
 
+  function scheduleBranchPreview(name: string) {
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      void loadBranchPreview(name);
+    }, 150);
+  }
+
+  async function loadBranchPreview(name: string) {
+    if (previewCache?.name === name || previewPending === name) return;
+    previewPending = name;
     try {
-      await gitService.switchBranch(activeRepo, name);
-      await onReloadRepo();
-      onClose();
+      const preview = await gitService.previewBranchSwitch(activeRepo, name);
+      previewCache = { name, preview };
+    } catch {
+      // Preview is best-effort; ignore failures (e.g. branch removed mid-hover).
+    } finally {
+      if (previewPending === name) previewPending = null;
+    }
+  }
+
+  function handleBranchListKeyDown(e: KeyboardEvent & { currentTarget: HTMLDivElement }) {
+    const rows = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-branch-row]")
+    );
+    if (rows.length === 0) return;
+    const activeIdx = rows.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      (rows[Math.min(activeIdx + 1, rows.length - 1)] ?? rows[0]).focus({ preventScroll: false });
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      (rows[Math.max(activeIdx - 1, 0)] ?? rows[rows.length - 1]).focus({ preventScroll: false });
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      rows[0].focus({ preventScroll: false });
+    } else if (e.key === "End") {
+      e.preventDefault();
+      rows[rows.length - 1].focus({ preventScroll: false });
+    }
+  }
+
+  async function handleOpenBranchWorktree(b: BranchInfo) {
+    const path = `${activeRepo}-wt-${b.name.replace(/\//g, "-")}`;
+    try {
+      await gitService.addWorktree(activeRepo, path, b.name, false);
+      await gitService.openInFileManager(path);
+      onStatus(t("branchSwitch.worktreeOpened", { path }));
     } catch (err) {
-      const errStr = String(err);
-      inlineError = errStr;
-      let handled = false;
-      if (onOperationError) {
-        handled = Boolean(
-          await onOperationError(errStr, "Switch Branch", () => handleSwitchBranch(name))
-        );
-      }
-      if (handled) {
-        onClose();
-      } else {
-        onStatus(errStr, true);
-      }
+      inlineError = String(err);
+      onStatus(String(err), true);
     }
   }
 
@@ -391,6 +449,12 @@
         },
       });
       items.push({
+        label: t("ctx.branch.openWorktree"),
+        onSelect: () => {
+          void handleOpenBranchWorktree(b);
+        },
+      });
+      items.push({
         label: t("ctx.branch.copyName"),
         onSelect: () => {
           void copyTextToClipboard(
@@ -415,6 +479,12 @@
         label: t("ctx.branch.switchTo"),
         onSelect: () => {
           void handleSwitchBranch(b.name);
+        },
+      });
+      items.push({
+        label: t("ctx.branch.openWorktree"),
+        onSelect: () => {
+          void handleOpenBranchWorktree(b);
         },
       });
     }
@@ -490,7 +560,7 @@
   }}
 >
   <div
-    class="modal-dialog"
+    class="modal-dialog branch-modal-dialog"
     style="--modal-w: 510px;"
     role="dialog"
     aria-modal="true"
@@ -506,6 +576,8 @@
     </div>
 
     <div class="modal-body">
+
+
       <input
         type="search"
         class="form-input"
@@ -513,6 +585,21 @@
         placeholder={t("branchModal.filterPlaceholder")}
         bind:value={branchSearch}
       />
+      {#if prevBranch || showChips}
+        <div class="branch-quick-row">
+          {#if prevBranch}
+            <button type="button" class="btn-secondary btn-xs" onclick={() => handleSwitchBranch(prevBranch)}>
+              {t("branchModal.previousBranch", { name: prevBranch })}
+            </button>
+          {/if}
+          {#if showChips}
+            <span class="branch-quick-label">{t("branchModal.recentLabel")}:</span>
+            {#each recentChips as rb (rb)}
+              <button type="button" class="btn btn-secondary branch-chip" onclick={() => handleSwitchBranch(rb)}>{rb}</button>
+            {/each}
+          {/if}
+        </div>
+      {/if}
       {#if hasRemote}
         <div class="branch-toolbar">
           <div class="branch-tabs" role="tablist">
@@ -628,7 +715,8 @@
         </div>
       {/if}
 
-      <div class="list-box">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="list-box" onkeydown={handleBranchListKeyDown}>
         {#if filteredBranches.length === 0}
           <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 12px;">
             {#if isLoadingBranches}
@@ -647,7 +735,10 @@
               oncontextmenu={(e) => openBranchContextMenu(e, b)}
               onmouseenter={() => {
                 hoveredBranchName = b.name;
-                if (!b.is_current) onInspectBranch?.(b.name);
+                if (!b.is_current) {
+                  onInspectBranch?.(b.name);
+                  scheduleBranchPreview(b.name);
+                }
               }}
               onmouseleave={() => {
                 if (hoveredBranchName === b.name) {
@@ -657,11 +748,22 @@
             >
               <button
                 type="button"
+                data-branch-row
+                data-branch-name={b.name}
                 onclick={() => handleSwitchBranch(b.name)}
-                title={b.is_remote ? t("branchModal.checkoutRemoteTitle", { name: b.name }) : undefined}
+                onkeydown={(e) => {
+                  if (e.key === "Enter" && e.ctrlKey) {
+                    e.preventDefault();
+                    void handleSwitchBranch(b.name, { bypassDialog: true });
+                  }
+                }}
+                title={b.is_remote ? t("branchModal.checkoutRemoteTitle", { name: b.name }) : t("branchModal.directSwitchTitle")}
                 onfocus={() => {
                   focusedBranchName = b.name;
-                  if (!b.is_current) onInspectBranch?.(b.name);
+                  if (!b.is_current) {
+                    onInspectBranch?.(b.name);
+                    scheduleBranchPreview(b.name);
+                  }
                 }}
                 onblur={() => {
                   if (focusedBranchName === b.name) {
@@ -719,6 +821,21 @@
               </button>
 
               <div class="branch-row-actions">
+                {#if !b.is_remote}
+                  <button
+                    type="button"
+                    class="btn-secondary btn-xs"
+                    title={pinnedBranches.includes(b.name) ? t("branchModal.unpinTitle") : t("branchModal.pinTitle")}
+                    aria-label={pinnedBranches.includes(b.name) ? t("branchModal.unpinTitle") : t("branchModal.pinTitle")}
+                    aria-pressed={pinnedBranches.includes(b.name)}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      pinnedBranches = togglePinnedBranch(activeRepo, b.name);
+                    }}
+                  >
+                    {pinnedBranches.includes(b.name) ? "★" : "☆"}
+                  </button>
+                {/if}
                 {#if !b.is_remote && hasRemote && hasCommits && (!b.is_pushed || b.ahead > 0)}
                   <button
                     type="button"
@@ -789,6 +906,24 @@
           {/each}
         {/if}
       </div>
+      <div class="branch-preview-pane" aria-live="polite">
+        {#if activePreview}
+          <div>{t("branchModal.previewCommits", { count: activePreview.local_commits.length, branch: activePreview.target_branch })}</div>
+          <div>{t("branchModal.previewChangedFiles", { count: activePreview.changed_count ?? activePreview.changed_files.length })}</div>
+          {#if activePreview.changed_files.length > 0}
+            <div class="branch-preview-files">
+              {#each activePreview.changed_files.slice(0, 5) as f (f)}
+                <code>{f}</code>
+              {/each}
+            </div>
+          {/if}
+          {#if activePreview.overlapping_files.length > 0}
+            <div class="branch-preview-overlap">{t("branchModal.previewOverlapWarning", { files: activePreview.overlapping_files.slice(0, 3).join(", ") + (activePreview.overlapping_files.length > 3 ? ` +${activePreview.overlapping_files.length - 3}` : "") })}</div>
+          {/if}
+        {:else}
+          <div>{t("branchModal.previewHint")}</div>
+        {/if}
+      </div>
     </div>
 
     <div class="modal-actions">
@@ -796,3 +931,69 @@
     </div>
   </div>
 </div>
+
+<style>
+  .branch-preview-pane {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md, 6px);
+    background: var(--bg-canvas);
+    min-height: 88px;
+    box-sizing: border-box;
+    font-size: 12px;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .branch-preview-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .branch-preview-overlap {
+    color: var(--diff-del-text);
+  }
+  .branch-quick-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 11px;
+  }
+  .branch-quick-label {
+    color: var(--text-muted);
+  }
+  .branch-chip {
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  .branch-modal-dialog :global(.modal-body) {
+    overflow: hidden;
+  }
+
+  :global(.branch-modal-dialog .modal-body > *) {
+    flex-shrink: 0;
+  }
+
+  .branch-modal-dialog :global(.list-box) {
+    flex: 1 1 auto;
+    flex-shrink: 1;
+    min-height: 96px;
+    max-height: none;
+  }
+
+  @media (max-height: 480px) {
+    .branch-modal-dialog :global(.modal-body) {
+      overflow-y: auto;
+    }
+
+    .branch-modal-dialog :global(.list-box) {
+      flex: 0 1 auto;
+    }
+  }
+</style>

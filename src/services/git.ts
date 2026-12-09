@@ -13,6 +13,9 @@ import type {
   BisectState,
   BlameLine,
   BranchInfo,
+  BranchCarryMode,
+  BranchSwitchOutcome,
+  BranchSwitchPreview,
   CheckRunInfo,
   CommitDetail,
   CommitInfo,
@@ -26,8 +29,11 @@ import type {
   HostingProvider,
   ImageDiffData,
   IssueInfo,
+  LocalCommitSummary,
   LocalSessionSource,
   ParsedGitHubRepo,
+  SwitchBranchOptions,
+  SwitchBranchResult,
   ParsedHostingRepo,
   PublishRepoParams,
   CreateReviewCommentParams,
@@ -222,8 +228,45 @@ export async function listBranches(repo: string): Promise<BranchInfo[]> {
   return invoke<BranchInfo[]>("list_branches", { repo });
 }
 
-export async function switchBranch(repo: string, branchName: string): Promise<void> {
-  return invoke("switch_branch", { repo, branchName });
+export async function getPortableLocalCommits(
+  repo: string,
+  targetBranch: string
+): Promise<LocalCommitSummary[]> {
+  return invoke<LocalCommitSummary[]>("get_portable_local_commits", {
+    repo,
+    targetBranch,
+  });
+}
+
+export async function switchBranch(
+  repo: string,
+  branchName: string,
+  options?: SwitchBranchOptions
+): Promise<SwitchBranchResult> {
+  return invoke<SwitchBranchResult>("switch_branch", {
+    repo,
+    branchName,
+    options: options ?? null,
+  });
+}
+
+export async function previewBranchSwitch(
+  repo: string,
+  branchName: string
+): Promise<BranchSwitchPreview> {
+  return invoke<BranchSwitchPreview>("preview_branch_switch", { repo, branchName });
+}
+
+export async function switchBranchWithCarry(
+  repo: string,
+  branchName: string,
+  carryMode: BranchCarryMode
+): Promise<BranchSwitchOutcome> {
+  return invoke<BranchSwitchOutcome>("switch_branch_with_carry", {
+    repo,
+    branchName,
+    carryMode,
+  });
 }
 
 export async function createBranch(repo: string, branchName: string): Promise<void> {
