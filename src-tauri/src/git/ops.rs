@@ -109,6 +109,14 @@ pub fn revert_commit(repo: &str, sha: &str) -> Result<String, String> {
 
 pub fn reset_to_commit(repo: &str, sha: &str, hard: bool) -> Result<String, String> {
     let valid_sha = validate_sha(sha)?;
+    if let Ok(head_out) = cli::run(repo, &["rev-parse", "HEAD"]) {
+        let head_sha = head_out.trim();
+        if valid_sha != head_sha
+            && super::history::range_has_pushed_commit(repo, valid_sha, head_sha)?
+        {
+            return Err("Rentang reset berisi commit yang sudah di-push ke remote. Gunakan Revert dari History untuk membatalkannya secara online.".into());
+        }
+    }
     let mode = if hard { "--hard" } else { "--soft" };
     cli::run(repo, &["reset", mode, valid_sha])
 }
@@ -118,6 +126,11 @@ pub fn rebase_branch(repo: &str, base_branch: &str) -> Result<String, String> {
     if base.is_empty() || base.starts_with('-') {
         return Err("Nama branch dasar tidak valid".into());
     }
+    if cli::run(repo, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]).is_err() {
+        return Err(format!("Branch target tidak ditemukan: {base}"));
+    }
+    let _mutation = mutation_lock();
+    begin_mutation(repo)?;
     cli::run(repo, &["rebase", base])
 }
 
@@ -510,6 +523,150 @@ mod tests {
         assert_eq!(head_before, head_after, "HEAD must be untouched on rejected rebase");
         let count = cli::run(repo, &["rev-list", "--count", "HEAD"]).unwrap().trim().to_string();
         assert_eq!(count, "3");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_rebase_branch_rejects_missing_ref_and_dirty_tree() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-rebase-branch-guard-test-{nanos}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.name", "Tester"]);
+        run_git(&["config", "user.email", "tester@example.com"]);
+        std::fs::write(root.join("f1.txt"), "hello").unwrap();
+        run_git(&["add", "f1.txt"]);
+        run_git(&["commit", "-m", "commit 1"]);
+        let repo = root.to_str().unwrap();
+        let head_before = cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+
+        let err = rebase_branch(repo, "origin/tidak-ada").unwrap_err();
+        assert!(err.contains("tidak ditemukan"), "unexpected error: {err}");
+        assert_eq!(cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim(), head_before);
+
+        std::fs::write(root.join("f1.txt"), "dirty").unwrap();
+        let err = rebase_branch(repo, "HEAD").unwrap_err();
+        assert!(err.contains("belum di-commit"), "unexpected error: {err}");
+        assert_eq!(cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim(), head_before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_rebase_branch_replays_commits_onto_target() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-rebase-branch-replay-test-{nanos}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.name", "Tester"]);
+        run_git(&["config", "user.email", "tester@example.com"]);
+        std::fs::write(root.join("f1.txt"), "one").unwrap();
+        run_git(&["add", "f1.txt"]);
+        run_git(&["commit", "-m", "commit 1"]);
+        run_git(&["checkout", "-b", "dev"]);
+        std::fs::write(root.join("f2.txt"), "two").unwrap();
+        run_git(&["add", "f2.txt"]);
+        run_git(&["commit", "-m", "commit 2"]);
+        run_git(&["checkout", "main"]);
+        std::fs::write(root.join("f3.txt"), "three").unwrap();
+        run_git(&["add", "f3.txt"]);
+        run_git(&["commit", "-m", "commit 3"]);
+        run_git(&["checkout", "dev"]);
+        let repo = root.to_str().unwrap();
+        let res = rebase_branch(repo, "main");
+        assert!(res.is_ok(), "rebase_branch failed: {res:?}");
+        let log = cli::run(repo, &["log", "--format=%s"]).unwrap();
+        assert!(log.contains("commit 2"), "log missing commit 2: {log}");
+        assert!(log.contains("commit 3"), "log missing commit 3: {log}");
+        assert!(log.contains("commit 1"), "log missing commit 1: {log}");
+        let count = cli::run(repo, &["rev-list", "--count", "HEAD"]).unwrap().trim().to_string();
+        assert_eq!(count, "3");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_reset_to_commit_rejects_range_containing_pushed() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-reset-pushed-test-{nanos}"));
+        let bare = root.join("remote.git");
+        let local = root.join("local");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        let run_git = |cwd: &std::path::Path, args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&bare, &["init", "--bare"]);
+        run_git(&local, &["init"]);
+        run_git(&local, &["config", "user.name", "Tester"]);
+        run_git(&local, &["config", "user.email", "tester@example.com"]);
+        run_git(&local, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        std::fs::write(local.join("a.txt"), "one\n").unwrap();
+        run_git(&local, &["add", "a.txt"]);
+        run_git(&local, &["commit", "-m", "first pushed"]);
+        let repo = local.to_str().unwrap();
+        let c1 = cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        std::fs::write(local.join("b.txt"), "two\n").unwrap();
+        run_git(&local, &["add", "b.txt"]);
+        run_git(&local, &["commit", "-m", "second pushed"]);
+        run_git(&local, &["push", "-u", "origin", "HEAD:main"]);
+        run_git(&local, &["fetch", "origin"]);
+        let cur_branch = cli::run(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+        let _ = cli::run(repo, &["branch", "--set-upstream-to=origin/main", cur_branch.trim()]);
+        let head_before = cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let err = reset_to_commit(repo, &c1, false).unwrap_err();
+        assert!(err.contains("sudah di-push"), "unexpected error: {err}");
+        assert_eq!(cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim(), head_before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_reset_to_commit_allows_unpushed_range_to_pushed_base() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-reset-unpushed-test-{nanos}"));
+        let bare = root.join("remote.git");
+        let local = root.join("local");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        let run_git = |cwd: &std::path::Path, args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&bare, &["init", "--bare"]);
+        run_git(&local, &["init"]);
+        run_git(&local, &["config", "user.name", "Tester"]);
+        run_git(&local, &["config", "user.email", "tester@example.com"]);
+        run_git(&local, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        std::fs::write(local.join("a.txt"), "one\n").unwrap();
+        run_git(&local, &["add", "a.txt"]);
+        run_git(&local, &["commit", "-m", "first pushed"]);
+        let repo = local.to_str().unwrap();
+        let c1 = cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        run_git(&local, &["push", "-u", "origin", "HEAD:main"]);
+        run_git(&local, &["fetch", "origin"]);
+        let cur_branch = cli::run(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+        let _ = cli::run(repo, &["branch", "--set-upstream-to=origin/main", cur_branch.trim()]);
+        std::fs::write(local.join("b.txt"), "two\n").unwrap();
+        run_git(&local, &["add", "b.txt"]);
+        run_git(&local, &["commit", "-m", "second local"]);
+        let res = reset_to_commit(repo, &c1, false);
+        assert!(res.is_ok(), "reset_to_commit failed: {:?}", res);
+        assert_eq!(cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim(), c1);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

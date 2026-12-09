@@ -596,12 +596,24 @@ pub fn rename_branch(repo: &str, old_name: &str, new_name: &str) -> Result<Strin
     cli::run(repo, &["branch", "-m", old_b, new_b])
 }
 
-pub fn merge_branch(repo: &str, target_branch: &str) -> Result<String, String> {
+pub fn merge_branch(repo: &str, target_branch: &str, message: Option<&str>) -> Result<String, String> {
     let target = target_branch.trim();
     if target.is_empty() || target.starts_with('-') {
         return Err("Nama branch target tidak valid".into());
     }
-    cli::run(repo, &["merge", "--no-edit", target])
+    if let Some(m) = message {
+        if m.contains('\0') {
+            return Err("Pesan merge commit tidak valid".into());
+        }
+    }
+    let msg_trimmed = message.map(str::trim).filter(|s| !s.is_empty());
+    if cli::run(repo, &["rev-parse", "--verify", "--quiet", &format!("{target}^{{commit}}")]).is_err() {
+        return Err(format!("Branch target tidak ditemukan: {target}"));
+    }
+    match msg_trimmed {
+        Some(m) => cli::run(repo, &["merge", "-m", m, target]),
+        None => cli::run(repo, &["merge", "--no-edit", target]),
+    }
 }
 
 pub fn compare_branches(repo: &str, base: &str, target: &str) -> Result<AheadBehind, String> {
@@ -629,8 +641,8 @@ mod tests {
         assert!(delete_branch("/tmp", "-D", true).is_err());
         assert!(rename_branch("/tmp", " ", "new", ).is_err());
         assert!(rename_branch("/tmp", "old", "-invalid").is_err());
-        assert!(merge_branch("/tmp", " ").is_err());
-        assert!(merge_branch("/tmp", "-m").is_err());
+        assert!(merge_branch("/tmp", " ", None).is_err());
+        assert!(merge_branch("/tmp", "-m", None).is_err());
         assert!(compare_branches("/tmp", " -b", "main").is_err());
         assert!(compare_branches("/tmp", "main", "").is_err());
     }

@@ -307,6 +307,11 @@ pub fn undo_last_commit(repo: &str) -> Result<String, String> {
     if cli::run(repo, &["rev-parse", "--verify", "HEAD"]).is_err() {
         return Err("Belum ada komit untuk dibatalkan.".into());
     }
+    if let Ok(head_sha) = cli::run(repo, &["rev-parse", "HEAD"]) {
+        if super::history::commit_is_pushed(repo, head_sha.trim()) {
+            return Err("Commit HEAD sudah di-push ke remote. Gunakan Revert dari History untuk membatalkannya secara online.".into());
+        }
+    }
     cli::run(repo, &["reset", "--soft", "HEAD~1"])
 }
 
@@ -419,5 +424,72 @@ mod tests {
             parse_status_branch_header("## main"),
             ("main".to_string(), true, false)
         );
+    }
+
+    #[test]
+    fn test_undo_last_commit_rejects_pushed_head() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-undo-pushed-test-{nanos}"));
+        let bare = root.join("remote.git");
+        let local = root.join("local");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        let run_git = |cwd: &std::path::Path, args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&bare, &["init", "--bare"]);
+        run_git(&local, &["init"]);
+        run_git(&local, &["config", "user.name", "Tester"]);
+        run_git(&local, &["config", "user.email", "tester@example.com"]);
+        run_git(&local, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        std::fs::write(local.join("a.txt"), "one\n").unwrap();
+        run_git(&local, &["add", "a.txt"]);
+        run_git(&local, &["commit", "-m", "first"]);
+        std::fs::write(local.join("b.txt"), "two\n").unwrap();
+        run_git(&local, &["add", "b.txt"]);
+        run_git(&local, &["commit", "-m", "second pushed"]);
+        run_git(&local, &["push", "-u", "origin", "HEAD:main"]);
+        run_git(&local, &["fetch", "origin"]);
+        let repo = local.to_str().unwrap();
+        let cur_branch = cli::run(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+        let _ = cli::run(repo, &["branch", "--set-upstream-to=origin/main", cur_branch.trim()]);
+        let head_before = cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let err = undo_last_commit(repo).unwrap_err();
+        assert!(err.contains("sudah di-push"), "unexpected error: {err}");
+        assert_eq!(cli::run(repo, &["rev-parse", "HEAD"]).unwrap().trim(), head_before);
+        assert_eq!(cli::run(repo, &["rev-list", "--count", "HEAD"]).unwrap().trim(), "2");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_undo_last_commit_allows_unpushed_head() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-undo-unpushed-test-{nanos}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&["init"]);
+        run_git(&["config", "user.name", "Tester"]);
+        run_git(&["config", "user.email", "tester@example.com"]);
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        run_git(&["add", "a.txt"]);
+        run_git(&["commit", "-m", "first"]);
+        std::fs::write(root.join("b.txt"), "two\n").unwrap();
+        run_git(&["add", "b.txt"]);
+        run_git(&["commit", "-m", "second local"]);
+        let repo = root.to_str().unwrap();
+        let res = undo_last_commit(repo);
+        assert!(res.is_ok(), "undo_last_commit failed: {:?}", res);
+        let porcelain = cli::run(repo, &["status", "--porcelain"]).unwrap();
+        assert!(porcelain.lines().any(|l| l.starts_with('A') && l.contains("b.txt")), "expected staged b.txt: {porcelain}");
+        assert_eq!(cli::run(repo, &["rev-list", "--count", "HEAD"]).unwrap().trim(), "1");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

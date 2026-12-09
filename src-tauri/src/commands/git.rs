@@ -268,8 +268,8 @@ pub async fn rename_branch(
 }
 
 #[tauri::command]
-pub async fn merge_branch(repo: String, target_branch: String) -> Result<String, String> {
-    run_blocking(move || git::merge_branch(&repo, &target_branch)).await
+pub async fn merge_branch(repo: String, target_branch: String, message: Option<String>) -> Result<String, String> {
+    run_blocking(move || git::merge_branch(&repo, &target_branch, message.as_deref())).await
 }
 
 #[tauri::command]
@@ -470,11 +470,12 @@ pub async fn git_pull(
     repo: String,
     remote: Option<String>,
     branch: Option<String>,
+    message: Option<String>,
     accounts: State<'_, AccountManager>,
 ) -> Result<String, String> {
     let mgr = accounts.inner().clone();
     run_blocking(move || {
-        git::pull_with(&repo, remote.as_deref(), branch.as_deref(), |url| {
+        git::pull_with(&repo, remote.as_deref(), branch.as_deref(), message.as_deref(), |url| {
             resolve_creds_for_url(&mgr, Some(&repo), None, url)
         })
     })

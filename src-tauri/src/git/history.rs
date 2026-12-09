@@ -316,6 +316,26 @@ fn get_unpushed_shas(repo: &str, limit: usize) -> HashSet<String> {
     }
 }
 
+pub(crate) fn commit_is_pushed(repo: &str, sha: &str) -> bool {
+    match cli::run(repo, &["branch", "-r", "--contains", sha]) {
+        Ok(out) => !out.trim().is_empty(),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn range_has_pushed_commit(repo: &str, base: &str, head: &str) -> Result<bool, String> {
+    let range = format!("{base}..{head}");
+    let total: usize = cli::run(repo, &["rev-list", "--count", &range])?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let unpushed: usize = cli::run(repo, &["rev-list", "--count", &range, "--not", "--remotes"])?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    Ok(total > unpushed)
+}
+
 pub fn get_history_with_options(
     repo: &str,
     limit: usize,
