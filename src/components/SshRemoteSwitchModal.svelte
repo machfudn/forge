@@ -293,12 +293,12 @@
 <style>
   .ssh-switch-dialog {
     --modal-w: 520px;
-    max-width: 520px;
   }
 
   .ssh-modal-header {
     border-bottom: 1px solid var(--border-muted);
     padding-bottom: 12px;
+    flex-shrink: 0;
   }
 
   .ssh-header-title-wrap {
@@ -338,6 +338,8 @@
     flex-direction: column;
     gap: 14px;
     padding: 6px 0;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .ssh-diagnosis-callout {
@@ -534,7 +536,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--tok-keyword, #ff7b72);
-    max-height: 120px;
+    max-height: min(120px, 30dvh);
     overflow-y: auto;
     white-space: pre-wrap;
     word-break: break-all;
@@ -556,6 +558,7 @@
     gap: 8px;
     border-top: 1px solid var(--border-muted);
     padding-top: 12px;
+    flex-shrink: 0;
   }
 
   .ssh-confirm-btn {

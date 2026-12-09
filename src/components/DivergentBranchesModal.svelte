@@ -268,8 +268,7 @@
 
 <style>
   .divergent-dialog {
-    width: 92vw;
-    max-width: 580px;
+    width: min(580px, calc(100vw - 32px));
     background-color: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg, 8px);
@@ -298,6 +297,7 @@
     padding: 16px 20px 14px;
     border-bottom: 1px solid var(--border-muted);
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .divergent-title-wrap {
@@ -349,7 +349,8 @@
     flex-direction: column;
     gap: 14px;
     background-color: var(--bg-panel);
-    max-height: 70vh;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
   }
 
@@ -489,7 +490,7 @@
     color: var(--text-secondary);
     white-space: pre-wrap;
     word-break: break-all;
-    max-height: 140px;
+    max-height: min(140px, 30dvh);
     overflow-y: auto;
   }
 
@@ -501,6 +502,7 @@
     padding: 12px 20px;
     border-top: 1px solid var(--border-muted);
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .divergent-action-btn {

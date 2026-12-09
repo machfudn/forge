@@ -358,7 +358,7 @@
             {#if commits.length > 0}
               <select
                 class="form-select"
-                style="width: 150px;"
+                style="width: min(150px, 45%); min-width: 0;"
                 aria-label={t("bisect.pickCommit")}
                 onchange={(e) => {
                   const val = (e.target as HTMLSelectElement).value;

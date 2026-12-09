@@ -614,7 +614,7 @@
           </span>
         </div>
 
-        <div class="list-box rebase-item-list" style="max-height: 380px; padding: 6px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;">
+        <div class="list-box rebase-item-list hg-list-fill" style="padding: 6px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;">
           {#each rebaseItems as item, idx (item.sha)}
             <div
               class="rebase-card {item.action === 'drop' ? 'is-dropped' : ''}"
@@ -739,7 +739,7 @@
             {t("hgModal.loadingGithub")}
           </div>
         {:else if prTab === "prs"}
-          <div class="list-box" style="max-height: 340px;">
+          <div class="list-box hg-list-fill">
             {#if pullRequests.length === 0}
               <div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 12px;">
                 {t("hgModal.noOpenPrs")}
@@ -768,7 +768,7 @@
             {/if}
           </div>
         {:else}
-          <div class="list-box" style="max-height: 340px;">
+          <div class="list-box hg-list-fill">
             {#if issues.length === 0}
               <div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 12px;">
                 {t("hgModal.noOpenIssues")}
@@ -853,3 +853,11 @@
     </div>
   </div>
 </div>
+
+<style>
+  .hg-list-fill {
+    flex: 1 1 auto;
+    min-height: 120px;
+    max-height: none;
+  }
+</style>

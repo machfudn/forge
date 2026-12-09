@@ -1675,7 +1675,7 @@
         {:else}
           <div class="form-field">
             <span class="form-label">{t("wsModal.remote.connectedList", { count: (remotes ?? []).length })}</span>
-            <div style="display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto;">
+            <div style="display: flex; flex-direction: column; gap: 8px; max-height: min(240px, 35dvh); overflow-y: auto;">
               {#each remotes ?? [] as r, idx (`${idx}:${r.name}`)}
                 <div class="account-item-card">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
@@ -1979,7 +1979,7 @@
             <div><strong>{t("wsModal.diag.osLabel")}</strong> {diagReport?.os_info || "-"}</div>
             <div><strong>{t("wsModal.diag.gitVersionLabel")}</strong> {diagReport?.git_version || "-"}</div>
             <div class="form-label" style="margin-top: 4px;">{t("wsModal.diag.sanitizedConfigLabel")}</div>
-            <pre style="background: var(--bg-app); border: 1px solid var(--border-default); padding: 10px; border-radius: var(--radius-sm); max-height: 200px; overflow: auto; font-family: var(--font-mono); font-size: 11px; user-select: text;">{diagReport?.sanitized_config.join("\n") || t("wsModal.diag.noConfig")}</pre>
+            <pre style="background: var(--bg-app); border: 1px solid var(--border-default); padding: 10px; border-radius: var(--radius-sm); max-height: min(200px, 30dvh); overflow: auto; font-family: var(--font-mono); font-size: 11px; user-select: text;">{diagReport?.sanitized_config.join("\n") || t("wsModal.diag.noConfig")}</pre>
           </div>
         {/if}
 
@@ -2053,7 +2053,7 @@
             </div>
           {/if}
 
-          <div style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;">
+          <div style="display: flex; flex-direction: column; gap: 8px; max-height: min(360px, 45dvh); overflow-y: auto;">
             {#each accountOverview.accounts as acc (acc.id)}
               {@const isActiveForRepo = activeRepoAccount?.id === acc.id}
               {@const isDefault = accountOverview.default_by_host[acc.host] === acc.id}

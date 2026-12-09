@@ -2986,9 +2986,9 @@ select optgroup {
   background-color: var(--bg-panel);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  width: min(var(--modal-w, 460px), calc(100vw - 24px));
-  max-height: calc(100dvh - 28px);
-  min-height: min(140px, calc(100dvh - 28px));
+  width: min(var(--modal-w, 460px), calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  min-height: min(140px, calc(100dvh - 32px));
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
@@ -3033,6 +3033,8 @@ select optgroup {
   font-weight: 600;
   font-size: 14px;
   color: var(--text-primary);
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .modal-body {
@@ -3053,6 +3055,8 @@ select optgroup {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 4px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .modal-section-heading {
@@ -4457,6 +4461,22 @@ select optgroup {
   .branch-delete-btn {
     margin-left: 0;
   }
+
+  .conflict-layout {
+    flex-direction: column;
+  }
+
+  .conflict-file-sidebar {
+    width: auto;
+    max-height: 150px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-muted);
+  }
+
+  .conflict-panes,
+  .conflict-panes.has-base {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 560px) {
@@ -4482,6 +4502,10 @@ select optgroup {
 
 .modal-xl {
   --modal-w: 980px;
+}
+
+.modal-sm {
+  --modal-w: 420px;
 }
 
 .badge-neutral {
@@ -5434,8 +5458,8 @@ select optgroup {
 /* 3-Way Conflict Editor */
 .conflict-layout {
   display: flex;
-  min-height: 460px;
-  max-height: 70vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -5536,7 +5560,7 @@ select optgroup {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
-  max-height: 150px;
+  max-height: min(150px, 30dvh);
   overflow: auto;
   white-space: pre;
 }
@@ -5598,8 +5622,16 @@ select optgroup {
 }
 
 /* File Blame & File History */
+.inspect-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .blame-table {
-  max-height: 58vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -5672,8 +5704,8 @@ select optgroup {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
   gap: 10px;
-  height: 58vh;
-  min-height: 320px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 
@@ -6461,7 +6493,7 @@ select optgroup {
 .ai-answer-text {
   margin: 0;
   padding: 10px;
-  max-height: 260px;
+  max-height: min(260px, 35dvh);
   overflow: auto;
   white-space: pre-wrap;
   font-family: var(--font-mono);
@@ -6978,7 +7010,7 @@ select optgroup {
 
 /* Open Repository Cards & Branch Tabs */
 .repo-list-box {
-  max-height: 330px;
+  max-height: min(330px, 45dvh);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -7172,8 +7204,8 @@ select optgroup {
 
 /* Git Worktree Manager */
 .worktree-modal {
-  width: min(720px, 94vw);
-  max-height: 85vh;
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
 }
@@ -7233,6 +7265,8 @@ select optgroup {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .worktree-add-card {
@@ -7660,7 +7694,7 @@ select optgroup {
 }
 
 .stash-entry-list {
-  max-height: 160px;
+  max-height: min(160px, 30dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -8063,6 +8097,12 @@ select optgroup {
 /* Git Bisect Wizard */
 .bisect-modal {
   --modal-w: 580px;
+}
+
+.bisect-modal .modal-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-panel);
 }
 
 .bisect-culprit-card {

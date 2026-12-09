@@ -1229,7 +1229,7 @@
     border: 1px solid var(--border-default);
     border-radius: var(--radius-lg);
     width: min(440px, calc(100vw - 32px));
-    max-height: 480px;
+    max-height: min(480px, calc(100dvh - 32px));
     box-shadow: var(--shadow-modal);
     display: flex;
     flex-direction: column;
@@ -1283,7 +1283,7 @@
   .ref-picker-list {
     flex: 1;
     overflow-y: auto;
-    max-height: 300px;
+    max-height: min(300px, 40dvh);
     display: flex;
     flex-direction: column;
   }
@@ -1350,5 +1350,21 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  @media (max-width: 640px) {
+    .compare-body {
+      flex-direction: column;
+    }
+
+    .compare-sidebar {
+      width: auto;
+      flex-shrink: 1;
+      max-height: 180px;
+    }
+
+    .compare-control-bar {
+      flex-wrap: wrap;
+    }
   }
 </style>

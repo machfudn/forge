@@ -244,8 +244,7 @@
 
 <style>
   .protected-modal-dialog {
-    width: 92vw;
-    max-width: 580px;
+    width: min(580px, calc(100vw - 32px));
     background-color: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg, 8px);
@@ -274,6 +273,7 @@
     padding: 16px 20px 14px;
     border-bottom: 1px solid var(--border-muted);
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .protected-header-title-wrap {
@@ -325,7 +325,8 @@
     flex-direction: column;
     gap: 14px;
     overflow-y: auto;
-    max-height: 70vh;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .protected-callout {
@@ -415,7 +416,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--tok-keyword, #ff7b72);
-    max-height: 120px;
+    max-height: min(120px, 30dvh);
     overflow-y: auto;
     white-space: pre-wrap;
     word-break: break-all;
@@ -429,6 +430,7 @@
     border-top: 1px solid var(--border-muted);
     padding: 12px 20px;
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .protected-spinner {
