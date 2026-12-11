@@ -539,6 +539,7 @@ pub async fn init_repository(
     default_branch: Option<String>,
     gitignore_content: Option<String>,
     license_content: Option<String>,
+    object_format: Option<String>,
 ) -> Result<String, String> {
     run_blocking(move || {
         git::init_repository(
@@ -546,6 +547,7 @@ pub async fn init_repository(
             default_branch.as_deref(),
             gitignore_content.as_deref(),
             license_content.as_deref(),
+            object_format.as_deref(),
         )
     })
     .await
