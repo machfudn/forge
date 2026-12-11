@@ -793,6 +793,8 @@
       "dirPlaceholder": "C:\\Development\\folder-baru atau /home/user/proj",
       "pickDirTitle": "Pilih Folder Repositori Baru",
       "defaultBranchLabel": "Default Branch",
+      "objectFormatLabel": "Algoritma Hash",
+      "objectFormatHint": "SHA-1 dibutuhkan oleh sebagian besar remote (misalnya GitHub). Pilih SHA-256 hanya jika remote Anda mendukungnya.",
       "gitignoreLabel": "Template .gitignore",
       "licenseLabel": "Lisensi",
       "licenseMit": "MIT License",
@@ -1628,7 +1630,8 @@
     "dnsFailed": "Tidak dapat terhubung ke remote host (gagal DNS/koneksi internet terputus).",
     "permissionDeniedSsh": "Akses SSH ditolak (Permission denied - publickey). Periksa SSH Key Anda.",
     "authFailed": "Autentikasi remote gagal. Periksa username dan Personal Access Token (PAT) Anda.",
-    "repoNotFound": "Repositori remote tidak ditemukan atau Anda tidak memiliki izin akses."
+    "repoNotFound": "Repositori remote tidak ditemukan atau Anda tidak memiliki izin akses.",
+    "hashAlgorithmMismatch": "Remote tidak mendukung algoritma hash repositori ini (SHA-256). Sebagian besar remote (misalnya GitHub) hanya mendukung SHA-1. Inisialisasi ulang atau migrasikan repositori ke SHA-1, atau gunakan remote yang mendukung SHA-256."
   },
   "secretModal": {
     "title": "Deteksi Rahasia / Push Protection",

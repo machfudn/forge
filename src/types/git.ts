@@ -184,6 +184,7 @@ export interface AheadBehind {
 export interface RepoConfig {
   user_name: string;
   user_email: string;
+  object_format?: "sha1" | "sha256" | string;
 }
 
 export interface GitHooksInfo {

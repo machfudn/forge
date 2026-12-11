@@ -184,6 +184,14 @@ export function isDivergentBranchesError(error: string): boolean {
   );
 }
 
+export function isHashAlgorithmMismatchError(error: string): boolean {
+  const lower = error.toLowerCase();
+  return (
+    lower.includes("does not support this repository's hash algorithm") ||
+    lower.includes("incompatible object format")
+  );
+}
+
 export function isAuthSamlError(error: string): boolean {
   const lower = error.toLowerCase();
   return (

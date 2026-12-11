@@ -404,13 +404,15 @@ export async function initRepository(
   targetPath: string,
   defaultBranch?: string,
   gitignoreContent?: string,
-  licenseContent?: string
+  licenseContent?: string,
+  objectFormat?: "sha1" | "sha256"
 ): Promise<string> {
   return invoke<string>("init_repository", {
     targetPath,
     defaultBranch,
     gitignoreContent,
     licenseContent,
+    objectFormat,
   });
 }
 

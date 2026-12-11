@@ -793,6 +793,8 @@
       "dirPlaceholder": "C:\\Development\\new-folder or /home/user/proj",
       "pickDirTitle": "Select New Repository Folder",
       "defaultBranchLabel": "Default Branch",
+      "objectFormatLabel": "Hash Algorithm",
+      "objectFormatHint": "SHA-1 is required by most remotes (e.g. GitHub). Choose SHA-256 only if your remote supports it.",
       "gitignoreLabel": ".gitignore Template",
       "licenseLabel": "License",
       "licenseMit": "MIT License",
@@ -1628,7 +1630,8 @@
     "dnsFailed": "Could not connect to remote host (DNS resolution failed or offline).",
     "permissionDeniedSsh": "SSH permission denied (publickey). Check your SSH Key configuration.",
     "authFailed": "Remote authentication failed. Check your username and Personal Access Token (PAT).",
-    "repoNotFound": "Remote repository not found or access denied."
+    "repoNotFound": "Remote repository not found or access denied.",
+    "hashAlgorithmMismatch": "Remote does not support this repository's hash algorithm (SHA-256). Most remotes (e.g. GitHub) only support SHA-1. Re-initialize or migrate the repository to SHA-1, or use a remote that supports SHA-256."
   },
   "secretModal": {
     "title": "Secret Detected / Push Protection",

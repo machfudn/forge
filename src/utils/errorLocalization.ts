@@ -119,6 +119,12 @@ export function localizeBackendError(error: unknown): string {
   ) {
     return t("gitErrors.repoNotFound");
   }
+  if (
+    lower.includes("does not support this repository's hash algorithm") ||
+    lower.includes("incompatible object format")
+  ) {
+    return t("gitErrors.hashAlgorithmMismatch");
+  }
 
   // Strip internal tags if left
   return trimmed.replace(/^\[[A-Z0-9_]+\]\s*/, "");

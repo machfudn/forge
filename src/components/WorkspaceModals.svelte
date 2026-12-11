@@ -195,6 +195,7 @@
   // Init modal states
   let initRepoPath = $state("");
   let initDefaultBranch = $state("main");
+  let initObjectFormat = $state<"sha1" | "sha256">("sha1");
   let initGitignore = $state("Node");
   let initLicense = $state("MIT");
   let initRemoteUrl = $state("");
@@ -723,7 +724,7 @@
         licContent = `Apache License Version 2.0, January 2004\nhttp://www.apache.org/licenses/`;
       }
 
-      await gitService.initRepository(target, initDefaultBranch, giContent, licContent);
+      await gitService.initRepository(target, initDefaultBranch, giContent, licContent, initObjectFormat);
       const remoteUrl = initRemoteUrl.trim();
       if (remoteUrl) {
         await gitService.addRemote(target, "origin", remoteUrl);
@@ -1553,6 +1554,14 @@
         <div class="form-field">
           <label class="form-label" for="init-default-branch">{t("wsModal.init.defaultBranchLabel")}</label>
           <input id="init-default-branch" type="text" class="form-input" bind:value={initDefaultBranch} placeholder="main" />
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="init-object-format">{t("wsModal.init.objectFormatLabel")}</label>
+          <select id="init-object-format" class="form-select" bind:value={initObjectFormat}>
+            <option value="sha1">SHA-1 (Default)</option>
+            <option value="sha256">SHA-256</option>
+          </select>
+          <span class="form-hint" style="font-size: 11px; color: var(--text-muted);">{t("wsModal.init.objectFormatHint")}</span>
         </div>
         <div class="form-field">
           <label class="form-label" for="init-gitignore">{t("wsModal.init.gitignoreLabel")}</label>
