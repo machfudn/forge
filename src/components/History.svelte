@@ -34,7 +34,7 @@
     checkRunsMap?: Record<string, { status: string; conclusion?: string }>;
     onCherryPick?: (sha: string) => void;
     onEditCommitMessage?: (commit: CommitInfo, index: number) => void;
-    onRevert?: (sha: string) => void;
+    onCancelCommit?: (commit: CommitInfo) => void;
     onTag?: (sha: string) => void;
     onRenameTag?: (tagName: string) => void;
     onDeleteTag?: (tagName: string) => void;
@@ -74,7 +74,7 @@
     checkRunsMap = {},
     onCherryPick,
     onEditCommitMessage,
-    onRevert,
+    onCancelCommit,
     onTag,
     onRenameTag,
     onDeleteTag,
@@ -941,10 +941,10 @@
         onSelect: () => onEditCommitMessage(commit, index),
       });
     }
-    if (onRevert) {
+    if (onCancelCommit) {
       items.push({
-        label: t("ctx.history.revertCommit"),
-        onSelect: () => onRevert(commit.sha),
+        label: commit.is_pushed ? t("ctx.history.cancelCommitPushed") : t("ctx.history.cancelCommitLocal"),
+        onSelect: () => onCancelCommit(commit),
       });
     }
     if (onSquash && index > 0 && !searchQuery.trim()) {
@@ -959,7 +959,7 @@
         onSelect: () => onTag(commit.sha),
       });
     }
-    if (onReset) {
+    if (onReset && !commit.is_pushed) {
       items.push({
         label: t("ctx.history.resetHere"),
         danger: true,
@@ -1086,7 +1086,16 @@
   }
 </script>
 
-<svelte:window onkeydown={handleHistoryKeydown} />
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape" && selectedSha && !isColumnSettingsOpen && !tagFilterOpen) {
+      selectedSha = null;
+      selectedDetail = null;
+      return;
+    }
+    handleHistoryKeydown(e);
+  }}
+/>
 
 {#if commits.length === 0}
   <div class="empty-state">
@@ -2019,14 +2028,14 @@
                 {t("history.cherryPickBtn")}
               </button>
             {/if}
-            {#if onRevert}
+            {#if onCancelCommit}
               <button
                 type="button"
-                onclick={() => onRevert(commit.sha)}
+                onclick={() => onCancelCommit(commit)}
                 class="btn-secondary btn-xs"
-                title={t("history.revertTitle")}
+                title={commit.is_pushed ? t("history.revertTitle") : t("history.cancelLocalTitle")}
               >
-                {t("history.revertBtn")}
+                {commit.is_pushed ? t("history.cancelCommitPushedBtn") : t("history.cancelCommitLocalBtn")}
               </button>
             {/if}
             {#if onTag}
@@ -2049,7 +2058,7 @@
                 ✦ {t("ai.explainCommitBtn")}
               </button>
             {/if}
-            {#if onReset}
+            {#if onReset && !commit.is_pushed}
               <button
                 type="button"
                 onclick={() => onReset(commit.sha)}

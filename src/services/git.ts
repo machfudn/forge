@@ -13,6 +13,9 @@ import type {
   BisectState,
   BlameLine,
   BranchInfo,
+  BranchCarryMode,
+  BranchSwitchOutcome,
+  BranchSwitchPreview,
   CheckRunInfo,
   CommitDetail,
   CommitInfo,
@@ -26,8 +29,11 @@ import type {
   HostingProvider,
   ImageDiffData,
   IssueInfo,
+  LocalCommitSummary,
   LocalSessionSource,
   ParsedGitHubRepo,
+  SwitchBranchOptions,
+  SwitchBranchResult,
   ParsedHostingRepo,
   PublishRepoParams,
   CreateReviewCommentParams,
@@ -222,8 +228,45 @@ export async function listBranches(repo: string): Promise<BranchInfo[]> {
   return invoke<BranchInfo[]>("list_branches", { repo });
 }
 
-export async function switchBranch(repo: string, branchName: string): Promise<void> {
-  return invoke("switch_branch", { repo, branchName });
+export async function getPortableLocalCommits(
+  repo: string,
+  targetBranch: string
+): Promise<LocalCommitSummary[]> {
+  return invoke<LocalCommitSummary[]>("get_portable_local_commits", {
+    repo,
+    targetBranch,
+  });
+}
+
+export async function switchBranch(
+  repo: string,
+  branchName: string,
+  options?: SwitchBranchOptions
+): Promise<SwitchBranchResult> {
+  return invoke<SwitchBranchResult>("switch_branch", {
+    repo,
+    branchName,
+    options: options ?? null,
+  });
+}
+
+export async function previewBranchSwitch(
+  repo: string,
+  branchName: string
+): Promise<BranchSwitchPreview> {
+  return invoke<BranchSwitchPreview>("preview_branch_switch", { repo, branchName });
+}
+
+export async function switchBranchWithCarry(
+  repo: string,
+  branchName: string,
+  carryMode: BranchCarryMode
+): Promise<BranchSwitchOutcome> {
+  return invoke<BranchSwitchOutcome>("switch_branch_with_carry", {
+    repo,
+    branchName,
+    carryMode,
+  });
 }
 
 export async function createBranch(repo: string, branchName: string): Promise<void> {
@@ -256,9 +299,10 @@ export async function renameBranch(
 
 export async function mergeBranch(
   repo: string,
-  targetBranch: string
+  targetBranch: string,
+  message?: string
 ): Promise<string> {
-  return invoke<string>("merge_branch", { repo, targetBranch });
+  return invoke<string>("merge_branch", { repo, targetBranch, message: message?.trim() ? message.trim() : undefined });
 }
 
 export async function abortMerge(repo: string): Promise<void> {
@@ -335,9 +379,10 @@ export async function fetchAllRemotes(repo: string): Promise<string> {
 export async function gitPull(
   repo: string,
   remote?: string,
-  branch?: string
+  branch?: string,
+  message?: string
 ): Promise<string> {
-  return invoke<string>("git_pull", { repo, remote, branch });
+  return invoke<string>("git_pull", { repo, remote, branch, message: message?.trim() ? message.trim() : undefined });
 }
 
 export async function gitPush(
@@ -359,13 +404,15 @@ export async function initRepository(
   targetPath: string,
   defaultBranch?: string,
   gitignoreContent?: string,
-  licenseContent?: string
+  licenseContent?: string,
+  objectFormat?: "sha1" | "sha256"
 ): Promise<string> {
   return invoke<string>("init_repository", {
     targetPath,
     defaultBranch,
     gitignoreContent,
     licenseContent,
+    objectFormat,
   });
 }
 

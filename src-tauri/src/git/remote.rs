@@ -367,15 +367,39 @@ where
     Ok(outputs.join("\n"))
 }
 
+/// `git pull` has no `-m` switch; emulate a custom merge message by amending
+/// only when the pull just created a merge commit on top of `before_head`.
+fn amend_pull_merge_message(repo: &str, before_head: Option<&str>, message: &str) -> Result<(), String> {
+    let Some(before) = before_head else { return Ok(()) };
+    let parents = cli::run(repo, &["rev-list", "--parents", "-n", "1", "HEAD"])?;
+    let mut it = parents.split_whitespace();
+    let _head = it.next();
+    let first_parent = it.next();
+    let second_parent = it.next();
+    let third_parent = it.next();
+    let index_clean = cli::run(repo, &["diff", "--cached", "--quiet"]).is_ok();
+    if first_parent == Some(before) && second_parent.is_some() && third_parent.is_none() && index_clean {
+        cli::run(repo, &["commit", "--amend", "-m", message])?;
+    }
+    Ok(())
+}
+
 pub fn pull_with<F>(
     repo: &str,
     remote: Option<&str>,
     branch: Option<&str>,
+    message: Option<&str>,
     resolve_creds: F,
 ) -> Result<String, String>
 where
     F: FnOnce(&str) -> Option<(String, String)>,
 {
+    if let Some(m) = message {
+        if m.contains('\0') {
+            return Err("Pesan merge commit tidak valid".into());
+        }
+    }
+    let msg_trimmed = message.map(str::trim).filter(|s| !s.is_empty());
     let cur_branch = current_branch_name(repo);
     let snap = RemoteConfigSnapshot::read(repo);
     let rem = snap.resolve_remote(remote, branch.or(cur_branch.as_deref()))?;
@@ -384,36 +408,53 @@ where
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let mut args = vec!["pull", "--no-edit", rem.as_str()];
+    let mut args: Vec<&str> = vec!["pull", "--no-edit", rem.as_str()];
     let valid_branch;
     if let Some(b) = branch.filter(|s| !s.trim().is_empty()) {
         valid_branch = validate_arg(b, "Nama branch")?;
         args.push(valid_branch);
     }
-    cli::run_with_credentials_and_options(
+    let before_head = cli::run(repo, &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string());
+    let out = cli::run_with_credentials_and_options(
         repo,
         &args,
         creds.as_ref().map(|(u, t)| (u.as_str(), t.as_str())),
         &borrowed_opts,
-    )
+    )?;
+    if let Some(m) = msg_trimmed {
+        amend_pull_merge_message(repo, before_head.as_deref(), m)?;
+    }
+    Ok(out)
 }
 
 pub fn pull(
     repo: &str,
     remote: Option<&str>,
     branch: Option<&str>,
+    message: Option<&str>,
     creds: Option<(&str, &str)>,
 ) -> Result<String, String> {
+    if let Some(m) = message {
+        if m.contains('\0') {
+            return Err("Pesan merge commit tidak valid".into());
+        }
+    }
+    let msg_trimmed = message.map(str::trim).filter(|s| !s.is_empty());
     let cur_branch = current_branch_name(repo);
     let snap = RemoteConfigSnapshot::read(repo);
     let rem = snap.resolve_remote(remote, branch.or(cur_branch.as_deref()))?;
-    let mut args = vec!["pull", "--no-edit", rem.as_str()];
+    let mut args: Vec<&str> = vec!["pull", "--no-edit", rem.as_str()];
     let valid_branch;
     if let Some(b) = branch.filter(|s| !s.trim().is_empty()) {
         valid_branch = validate_arg(b, "Nama branch")?;
         args.push(valid_branch);
     }
-    cli::run_with_credentials(repo, &args, creds)
+    let before_head = cli::run(repo, &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string());
+    let out = cli::run_with_credentials(repo, &args, creds)?;
+    if let Some(m) = msg_trimmed {
+        amend_pull_merge_message(repo, before_head.as_deref(), m)?;
+    }
+    Ok(out)
 }
 
 fn push_internal<F>(
@@ -1136,6 +1177,64 @@ branch.feat.v1.remote origin
             .unwrap();
         assert!(out.stdout.is_empty(), "remote branch should have been deleted");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn make_diverged_clone(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-pull-{label}-{nanos}"));
+        let bare = root.join("bare.git");
+        let clone_a = root.join("clone-a");
+        let clone_b = root.join("clone-b");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(&clone_a).unwrap();
+        let run_git = |cwd: &std::path::Path, args: &[&str]| {
+            let out = std::process::Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            assert!(out.status.success(), "git {:?} in {:?} failed: {}", args, cwd, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&bare, &["init", "--bare", "-b", "main"]);
+        run_git(&clone_a, &["init", "-b", "main"]);
+        run_git(&clone_a, &["config", "user.name", "Tester"]);
+        run_git(&clone_a, &["config", "user.email", "tester@example.com"]);
+        run_git(&clone_a, &["config", "pull.rebase", "false"]);
+        std::fs::write(clone_a.join("base.txt"), "base\n").unwrap();
+        run_git(&clone_a, &["add", "base.txt"]);
+        run_git(&clone_a, &["commit", "-m", "initial"]);
+        run_git(&clone_a, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        run_git(&clone_a, &["push", "-u", "origin", "main"]);
+        run_git(&root, &["clone", bare.to_str().unwrap(), clone_b.to_str().unwrap()]);
+        run_git(&clone_b, &["config", "user.name", "Tester"]);
+        run_git(&clone_b, &["config", "user.email", "tester@example.com"]);
+        std::fs::write(clone_b.join("remote.txt"), "remote\n").unwrap();
+        run_git(&clone_b, &["add", "remote.txt"]);
+        run_git(&clone_b, &["commit", "-m", "remote commit"]);
+        run_git(&clone_b, &["push"]);
+        std::fs::write(clone_a.join("local.txt"), "local\n").unwrap();
+        run_git(&clone_a, &["add", "local.txt"]);
+        run_git(&clone_a, &["commit", "-m", "local commit"]);
+        (root, clone_a)
+    }
+
+    #[test]
+    fn test_pull_with_message_uses_custom_merge_message() {
+        let (root, clone_a) = make_diverged_clone("custom");
+        let repo = clone_a.to_str().unwrap();
+        let res = pull(repo, None, None, Some("pesan merge kustom"), None);
+        assert!(res.is_ok(), "pull with custom message failed: {res:?}");
+        let subject = cli::run(repo, &["log", "-1", "--format=%s"]).unwrap();
+        assert_eq!(subject.trim(), "pesan merge kustom");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_pull_with_empty_message_uses_default_merge_message() {
+        let (root, clone_a) = make_diverged_clone("empty");
+        let repo = clone_a.to_str().unwrap();
+        let res = pull(repo, None, None, Some(""), None);
+        assert!(res.is_ok(), "pull with empty message failed: {res:?}");
+        let subject = cli::run(repo, &["log", "-1", "--format=%s"]).unwrap();
+        assert!(subject.trim().starts_with("Merge branch"), "unexpected subject: {subject}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

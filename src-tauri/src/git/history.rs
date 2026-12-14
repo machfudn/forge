@@ -316,6 +316,26 @@ fn get_unpushed_shas(repo: &str, limit: usize) -> HashSet<String> {
     }
 }
 
+pub(crate) fn commit_is_pushed(repo: &str, sha: &str) -> bool {
+    match cli::run(repo, &["branch", "-r", "--contains", sha]) {
+        Ok(out) => !out.trim().is_empty(),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn range_has_pushed_commit(repo: &str, base: &str, head: &str) -> Result<bool, String> {
+    let range = format!("{base}..{head}");
+    let total: usize = cli::run(repo, &["rev-list", "--count", &range])?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let unpushed: usize = cli::run(repo, &["rev-list", "--count", &range, "--not", "--remotes"])?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    Ok(total > unpushed)
+}
+
 pub fn get_history_with_options(
     repo: &str,
     limit: usize,
@@ -875,11 +895,11 @@ mod tests {
 
     #[test]
     fn parse_log_entry_with_email_and_shortstat() {
-        let entry = "\x1e60851e80870012f4e83bb8337d81be80ec2831b4\x1f60851e8\x1fMachfudin\x1fmachfudin22@gmail.com\x1f2026-11-13 08:48\x1ffix(ui): deduplicate tracked remote branches\x1fHEAD -> refs/heads/main\x1f3b870f69f1c1c2b020d7d68a8ffaad60a6c63dcc\n 2 files changed, 13 insertions(+), 2 deletions(-)\n";
+        let entry = "\x1e60851e80870012f4e83bb8337d81be80ec2831b4\x1f60851e8\x1foctocat\x1foctocat@example.com\x1f2026-11-13 08:48\x1ffix(ui): deduplicate tracked remote branches\x1fHEAD -> refs/heads/main\x1f3b870f69f1c1c2b020d7d68a8ffaad60a6c63dcc\n 2 files changed, 13 insertions(+), 2 deletions(-)\n";
         let commit = parse_log_line(entry).unwrap();
         assert_eq!(commit.short_sha, "60851e8");
-        assert_eq!(commit.author, "Machfudin");
-        assert_eq!(commit.author_email, "machfudin22@gmail.com");
+        assert_eq!(commit.author, "octocat");
+        assert_eq!(commit.author_email, "octocat@example.com");
         assert_eq!(commit.date, "2026-11-13 08:48");
         assert_eq!(commit.summary, "fix(ui): deduplicate tracked remote branches");
         assert_eq!(commit.files_changed, Some(2));
@@ -898,10 +918,10 @@ mod tests {
         assert!(resolve_avatar_url("Claude", "claude@anthropic.com")
             .contains("avatars.githubusercontent.com/u/1182507"));
         assert_eq!(
-            resolve_avatar_url("Machfudin", ""),
-            "https://github.com/Machfudin.png?size=48"
+            resolve_avatar_url("octocat", ""),
+            "https://github.com/octocat.png?size=48"
         );
-        assert!(resolve_avatar_url("Machfudin", "machfudin22@gmail.com")
+        assert!(resolve_avatar_url("octocat", "octocat@example.com")
             .contains("gravatar.com/avatar/"));
     }
 

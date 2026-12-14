@@ -178,8 +178,7 @@
 
 <style>
   .stash-prompt-dialog {
-    width: 92vw;
-    max-width: 540px;
+    width: min(540px, calc(100vw - 32px));
     background-color: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg, 8px);
@@ -208,6 +207,7 @@
     padding: 16px 20px 14px;
     border-bottom: 1px solid var(--border-muted);
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .stash-prompt-title-wrap {
@@ -259,7 +259,8 @@
     flex-direction: column;
     gap: 14px;
     overflow-y: auto;
-    max-height: 70vh;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .stash-prompt-callout {
@@ -307,7 +308,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    max-height: 150px;
+    max-height: min(150px, 35dvh);
     overflow-y: auto;
   }
 
@@ -344,6 +345,7 @@
     border-top: 1px solid var(--border-muted);
     padding: 12px 20px;
     background-color: var(--bg-surface);
+    flex-shrink: 0;
   }
 
   .stash-confirm-btn {

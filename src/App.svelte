@@ -9,6 +9,9 @@
     AppRuntimeInfo,
     AppUpdateInfo,
     BranchInfo,
+    BranchCarryMode,
+    BranchSwitchOutcome,
+    BranchSwitchPreview,
     CommitInfo,
     DiagnosticReport,
     FileEntry,
@@ -47,7 +50,9 @@
   import SecretProtectionModal from "./components/SecretProtectionModal.svelte";
   import ProtectedBranchModal from "./components/ProtectedBranchModal.svelte";
   import StashPromptModal from "./components/StashPromptModal.svelte";
+  import BranchSwitchCarryModal from "./components/BranchSwitchCarryModal.svelte";
   import PullFirstModal from "./components/PullFirstModal.svelte";
+  import PullMessageModal from "./components/PullMessageModal.svelte";
   import LargeFileModal from "./components/LargeFileModal.svelte";
   import SamlAuthModal from "./components/SamlAuthModal.svelte";
   import DivergentBranchesModal from "./components/DivergentBranchesModal.svelte";
@@ -55,6 +60,7 @@
   import CommandPalette, { type PaletteCommand } from "./components/CommandPalette.svelte";
   import ProviderIcon from "./components/ProviderIcon.svelte";
   import { joinRepoPath, openExternalUrl, pathBaseName } from "./utils/path";
+  import { previousBranch, recordRecentBranch } from "./utils/branchPrefs";
   import {
     isSshConnectionError,
     isSshRemoteUrl,
@@ -210,6 +216,18 @@
     files: [],
     operationName: "Pull",
   });
+  let branchCarryState = $state<{
+    open: boolean;
+    repo: string;
+    target: string;
+    preview: BranchSwitchPreview | null;
+    resolve?: (outcome: BranchSwitchOutcome | null) => void;
+  }>({
+    open: false,
+    repo: "",
+    target: "",
+    preview: null,
+  });
   let pullFirstModalState = $state<{
     open: boolean;
     repo: string;
@@ -222,6 +240,21 @@
     branchName: "main",
     errorMessage: "",
   });
+  let pullMessageState = $state<{
+    open: boolean;
+    onConfirm: ((message: string) => void) | null;
+    onCancel: (() => void) | null;
+  }>({
+    open: false,
+    onConfirm: null,
+    onCancel: null,
+  });
+  function openPullMessageDialog(onConfirm: (message: string) => void, onCancel?: () => void) {
+    pullMessageState = { open: true, onConfirm, onCancel: onCancel ?? null };
+  }
+  function closePullMessageDialog() {
+    pullMessageState = { open: false, onConfirm: null, onCancel: null };
+  }
   let largeFileModalState = $state<{
     open: boolean;
     repo: string;
@@ -1547,7 +1580,7 @@
     }
   }
 
-  function handleUndoCommit() {
+  function confirmUndoLastCommit() {
     requestConfirmation(
       t("app.status.undoCommitTitle"),
       t("app.status.undoCommitMsg"),
@@ -1562,6 +1595,22 @@
       },
       false
     );
+  }
+
+  function handleUndoCommit() {
+    const headCommit = commits.find((c) => c.refs?.some((r) => r.is_current));
+    const headPushed = headCommit
+      ? headCommit.is_pushed
+      : aheadBehind.has_remote &&
+        aheadBehind.unpushed_commits === 0 &&
+        (aheadBehind.has_upstream || aheadBehind.remote_branch_exists) &&
+        !aheadBehind.is_unborn;
+    if (headPushed) {
+      setStatus(t("app.status.undoBlockedMsg"), true);
+      activeView = "history";
+      return;
+    }
+    confirmUndoLastCommit();
   }
 
   async function handleAddToGitignore(filePath: string) {
@@ -2359,24 +2408,39 @@
 
   async function handlePullAndRetryPushFromModal() {
     if (!activeRepo) return;
-    isLoading = true;
-    setStatus(t("pullFirstModal.pullingAndRetrying"));
-    try {
-      await gitService.gitPull(activeRepo);
-      await loadRepo(activeRepo);
-      pullFirstModalState.open = false;
-      if (pullFirstModalState.retryPushAction) {
-        await pullFirstModalState.retryPushAction();
-      } else {
-        await handlePush();
-      }
-    } catch (err) {
-      const errStr = String(err);
-      setStatus(errStr, true);
-      throw err;
-    } finally {
-      isLoading = false;
-    }
+    const repo = activeRepo;
+    const retryPushAction = pullFirstModalState.retryPushAction;
+    pullFirstModalState.open = false;
+    await new Promise<void>((resolve, reject) => {
+      openPullMessageDialog(
+        (message) => {
+          void (async () => {
+            isLoading = true;
+            setStatus(t("pullFirstModal.pullingAndRetrying"));
+            try {
+              await gitService.gitPull(repo, undefined, undefined, message);
+              await loadRepo(repo);
+              pullFirstModalState.open = false;
+              if (retryPushAction) {
+                await retryPushAction();
+              } else {
+                await handlePush();
+              }
+              resolve();
+            } catch (err) {
+              setStatus(String(err), true);
+              reject(err);
+            } finally {
+              isLoading = false;
+            }
+          })();
+        },
+        () => {
+          setStatus(t("app.status.pullCancelled"));
+          reject(new DOMException("Pull cancelled", "AbortError"));
+        },
+      );
+    });
   }
 
   async function handleFetchOnlyFromModal() {
@@ -2421,7 +2485,8 @@
     setStatus(t("divergentModal.rebasing"));
     try {
       await gitService.gitFetch(activeRepo);
-      const upstream = currentStatus?.branch ? `origin/${currentStatus.branch}` : "origin/main";
+      const upstream = resolvePullRebaseTarget();
+      if (!upstream) throw t("app.pullRebaseNoUpstream", { branch: currentStatus?.branch ?? "" });
       await gitService.rebaseBranch(activeRepo, upstream);
       await loadRepo(activeRepo);
       divergentModalState.open = false;
@@ -2437,22 +2502,32 @@
 
   async function handlePullMergeFromDivergentModal() {
     if (!activeRepo) return;
-    isLoading = true;
-    setStatus(t("divergentModal.merging"));
-    try {
-      await gitService.gitFetch(activeRepo);
-      const upstream = currentStatus?.branch ? `origin/${currentStatus.branch}` : "origin/main";
-      await gitService.mergeBranch(activeRepo, upstream);
-      await loadRepo(activeRepo);
-      divergentModalState.open = false;
-      setStatus(t("branchModal.mergedStatus"));
-    } catch (err) {
-      const errStr = String(err);
-      setStatus(errStr, true);
-      throw err;
-    } finally {
-      isLoading = false;
-    }
+    const repo = activeRepo;
+    await new Promise<void>((resolve, reject) => {
+      openPullMessageDialog(
+        (message) => {
+          void (async () => {
+            isLoading = true;
+            setStatus(t("divergentModal.merging"));
+            try {
+              await gitService.gitFetch(repo);
+              const upstream = currentStatus?.branch ? `origin/${currentStatus.branch}` : "origin/main";
+              await gitService.mergeBranch(repo, upstream, message);
+              await loadRepo(repo);
+              divergentModalState.open = false;
+              setStatus(t("branchModal.mergedStatus"));
+              resolve();
+            } catch (err) {
+              setStatus(String(err), true);
+              reject(err);
+            } finally {
+              isLoading = false;
+            }
+          })();
+        },
+        () => reject(new DOMException("Pull cancelled", "AbortError")),
+      );
+    });
   }
 
   async function handleCreateBranchAndPushFromProtected(newBranchName: string) {
@@ -2515,46 +2590,109 @@
     }
   }
 
-  async function handlePull() {
-    if (!activeRepo) return;
-    try {
-      isLoading = true;
-      setStatus(t("app.status.pulling"));
-      const res = await gitService.gitPull(activeRepo);
-      await loadRepo(activeRepo);
-      setStatus(res || t("app.status.pullDone"));
-    } catch (err) {
-      await loadRepo(activeRepo);
-      const errStr = String(err);
-      if (checkAndHandlePullOrSyncError(errStr, "Pull", handlePull)) {
-        // Handled by modal or status
-      } else {
-        const opened = await checkAndOpenSshSwitchModal(errStr, handlePull);
-        if (!opened) {
-          setStatus(errStr, true);
-        }
-      }
-    } finally {
-      isLoading = false;
-    }
+  function resolvePullRebaseTarget(): string | null {
+    if (aheadBehind.has_upstream && aheadBehind.upstream) return aheadBehind.upstream;
+    const branch = currentStatus?.branch;
+    if (aheadBehind.remote_branch_exists && branch) return `origin/${branch}`;
+    return null;
   }
 
-  async function handlePush() {
+  async function handlePullRebase() {
+    syncMenuOpen = false;
     if (!activeRepo) return;
+    const repo = activeRepo;
+    const branch = currentStatus?.branch ?? "";
+    const target = resolvePullRebaseTarget();
+    if (!target) {
+      setStatus(t("app.pullRebaseNoUpstream", { branch }), true);
+      return;
+    }
+    requestConfirmation(
+      t("app.pullRebaseConfirmTitle"),
+      t("app.pullRebaseConfirmMsg", { branch, target }),
+      async () => {
+        try {
+          isLoading = true;
+          setStatus(t("divergentModal.rebasing"));
+          await gitService.gitFetch(repo);
+          await loadRepo(repo);
+          const freshTarget = resolvePullRebaseTarget();
+          if (!freshTarget) {
+            throw t("app.pullRebaseNoUpstream", { branch: currentStatus?.branch ?? "" });
+          }
+          const res = await gitService.rebaseBranch(repo, freshTarget);
+          await loadRepo(repo);
+          setStatus(res || t("branchModal.rebasedStatus"));
+        } catch (err) {
+          await loadRepo(repo);
+          const errStr = String(err);
+          if (!checkAndHandlePullOrSyncError(errStr, "Rebase", handlePullRebase)) {
+            const opened = await checkAndOpenSshSwitchModal(errStr, handlePullRebase);
+            if (!opened) setStatus(errStr, true);
+          }
+        } finally {
+          isLoading = false;
+        }
+      },
+      false,
+    );
+  }
+
+  async function handlePull() {
+    if (!activeRepo) return;
+    const repo = activeRepo;
+    openPullMessageDialog((message) => {
+      void (async () => {
+        try {
+          isLoading = true;
+          setStatus(t("app.status.pulling"));
+          const res = await gitService.gitPull(repo, undefined, undefined, message);
+          await loadRepo(repo);
+          setStatus(res || t("app.status.pullDone"));
+        } catch (err) {
+          await loadRepo(repo);
+          const errStr = String(err);
+          if (checkAndHandlePullOrSyncError(errStr, "Pull", handlePull)) {
+            // Handled by modal or status
+          } else {
+            const opened = await checkAndOpenSshSwitchModal(errStr, handlePull);
+            if (!opened) {
+              setStatus(errStr, true);
+            }
+          }
+        } finally {
+          isLoading = false;
+        }
+      })();
+    });
+  }
+
+  async function handlePush(): Promise<boolean> {
+    if (!activeRepo) return false;
     try {
       isLoading = true;
       setStatus(t("app.status.pushing"));
       const res = await gitService.gitPush(activeRepo);
       await loadRepo(activeRepo);
       setStatus(res || t("app.status.pushDone"));
+      return true;
     } catch (err) {
       const errStr = String(err);
-      if (!checkAndHandlePushError(errStr, { retryAction: handlePush })) {
-        const opened = await checkAndOpenSshSwitchModal(errStr, handlePush);
+      if (
+        !checkAndHandlePushError(errStr, {
+          retryAction: async () => {
+            await handlePush();
+          },
+        })
+      ) {
+        const opened = await checkAndOpenSshSwitchModal(errStr, async () => {
+          await handlePush();
+        });
         if (!opened) {
           setStatus(errStr, true);
         }
       }
+      return false;
     } finally {
       isLoading = false;
     }
@@ -2631,15 +2769,53 @@
     }
   }
 
-  function handleRevert(sha: string) {
+  function handleCancelCommit(commit: CommitInfo) {
+    if (commit.is_pushed) {
+      requestConfirmation(
+        t("app.status.cancelPushedTitle"),
+        t("app.status.cancelPushedMsg", { sha: commit.short_sha }),
+        async () => {
+          try {
+            await gitService.revertCommit(activeRepo, commit.sha);
+          } catch (err) {
+            await loadRepo(activeRepo);
+            setStatus(String(err), true);
+            return;
+          }
+          await loadRepo(activeRepo);
+          const pushed = await handlePush();
+          await loadRepo(activeRepo);
+          setStatus(
+            pushed ? t("app.status.cancelPushedDone") : t("app.status.cancelPushedPushFailed"),
+            !pushed
+          );
+        },
+        false
+      );
+      return;
+    }
+    if (commit.refs?.some((r) => r.is_current)) {
+      confirmUndoLastCommit();
+      return;
+    }
+    const parent = commit.parents?.[0];
+    if (parent) {
+      requestConfirmation(
+        t("app.status.cancelLocalTitle"),
+        t("app.status.cancelLocalMsg", { sha: commit.short_sha }),
+        () => openInteractiveRebase(parent, commit.sha),
+        true
+      );
+      return;
+    }
     requestConfirmation(
-      t("app.status.revertTitle"),
-      t("app.status.revertMsg", { sha: sha.slice(0, 7) }),
+      t("app.status.cancelLocalTitle"),
+      t("app.status.cancelRootMsg", { sha: commit.short_sha }),
       async () => {
         try {
-          const res = await gitService.revertCommit(activeRepo, sha);
-          setStatus(res || t("app.status.revertDone"));
+          await gitService.revertCommit(activeRepo, commit.sha);
           await loadRepo(activeRepo);
+          setStatus(t("app.status.revertDone"));
         } catch (err) {
           setStatus(String(err), true);
         }
@@ -2713,7 +2889,7 @@
   }
 
 
-  async function openInteractiveRebase(baseSha?: string) {
+  async function openInteractiveRebase(baseSha?: string, dropSha?: string) {
     if (!activeRepo) return;
     if (baseSha) {
       try {
@@ -2722,13 +2898,17 @@
           setStatus(t("interactiveRebase.noCommits"), true);
           return;
         }
+        if (dropSha && !rebaseCommits.some((c) => c.sha === dropSha)) {
+          setStatus(t("app.status.cancelLocalNotAncestor"), true);
+          return;
+        }
         rebaseBaseSha = baseSha;
         rebaseItems = rebaseCommits.map((c) => ({
           sha: c.sha,
           short_sha: c.short_sha,
           summary: c.summary,
           author: c.author,
-          action: "pick" as const,
+          action: c.sha === dropSha ? "drop" as const : "pick" as const,
           message: c.summary,
         }));
         activeModal = "rebase";
@@ -2902,16 +3082,107 @@
     ]);
   }
 
-  async function handleSwitchBranch(name: string) {
-    if (!activeRepo) return;
+  async function finishBranchSwitch(repo: string, outcome: BranchSwitchOutcome) {
+    // Record outgoing first so previousBranch(new current) resolves to it;
+    // currentStatus still holds the outgoing branch until loadRepo below.
+    const outgoing = currentStatus?.branch;
+    if (outgoing && outgoing !== outcome.target_branch) {
+      recordRecentBranch(repo, outgoing);
+    }
+    recordRecentBranch(repo, outcome.target_branch);
+    await loadRepo(repo);
+    commits = await gitService.getCommitHistory(repo, commitHistoryLimit, allBranches);
+  }
+
+  async function requestBranchSwitch(
+    name: string,
+    opts?: { bypassDialog?: boolean }
+  ): Promise<BranchSwitchOutcome | null> {
+    if (!activeRepo || name === currentStatus?.branch) return null;
+    const repo = activeRepo;
+    if (opts?.bypassDialog) {
+      try {
+        const outcome = await gitService.switchBranchWithCarry(repo, name, "direct");
+        await finishBranchSwitch(repo, outcome);
+        setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+        return outcome;
+      } catch (err) {
+        setStatus(String(err), true);
+        return null;
+      }
+    }
+    let preview: BranchSwitchPreview;
     try {
-      setStatus(t("branchModal.switchingStatus", { name }));
-      await gitService.switchBranch(activeRepo, name);
-      await loadRepo(activeRepo);
-      commits = await gitService.getCommitHistory(activeRepo, commitHistoryLimit, allBranches);
+      preview = await gitService.previewBranchSwitch(repo, name);
+    } catch (err) {
+      setStatus(String(err), true);
+      return null;
+    }
+    if (preview.dirty_files.length === 0 && preview.local_commits.length === 0) {
+      try {
+        const outcome = await gitService.switchBranchWithCarry(repo, name, "neither");
+        await finishBranchSwitch(repo, outcome);
+        setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+        return outcome;
+      } catch (err) {
+        setStatus(String(err), true);
+        return null;
+      }
+    }
+    return new Promise<BranchSwitchOutcome | null>((resolve) => {
+      branchCarryState = { open: true, repo, target: name, preview, resolve };
+    });
+  }
+
+  async function handleBranchCarry(mode: BranchCarryMode) {
+    const { repo, target, resolve } = branchCarryState;
+    // Failure throws: modal catches it, shows the error, and stays open.
+    const outcome = await gitService.switchBranchWithCarry(repo, target, mode);
+    branchCarryState.open = false;
+    await finishBranchSwitch(repo, outcome);
+    if (outcome.warnings.length > 0) {
+      setStatus(outcome.warnings.join(" "), true);
+    } else if (outcome.carried_files && outcome.carried_commits > 0) {
+      setStatus(
+        t("branchSwitch.carriedBoth", {
+          name: outcome.target_branch,
+          commits: outcome.carried_commits,
+        })
+      );
+    } else if (outcome.carried_files) {
+      setStatus(t("branchSwitch.carriedFiles", { name: outcome.target_branch }));
+    } else if (outcome.carried_commits > 0) {
+      setStatus(
+        t("branchSwitch.carriedCommits", {
+          name: outcome.target_branch,
+          commits: outcome.carried_commits,
+        })
+      );
+    } else {
+      setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
+    }
+    resolve?.(outcome);
+  }
+
+  function handleBranchCarryClose() {
+    const resolve = branchCarryState.resolve;
+    branchCarryState = { ...branchCarryState, open: false, resolve: undefined };
+    resolve?.(null);
+  }
+
+  async function handleCarryOpenWorktree(preview: BranchSwitchPreview) {
+    const path = `${activeRepo}-wt-${preview.target_branch.replace(/\//g, "-")}`;
+    try {
+      await gitService.addWorktree(activeRepo, path, preview.target_branch, false);
+      await gitService.openInFileManager(path);
+      setStatus(t("branchSwitch.worktreeOpened", { path }));
     } catch (err) {
       setStatus(String(err), true);
     }
+  }
+
+  async function handleSwitchBranch(name: string) {
+    await requestBranchSwitch(name);
   }
 
   function handleHistoryBranchContextMenu(
@@ -3478,7 +3749,8 @@
         },
         { id: "git-fetch", category: "Git", label: t("app.fetch"), shortcut: "Ctrl+Shift+F", action: handleFetch },
         { id: "git-pull", category: "Git", label: t("app.pull"), shortcut: "Ctrl+Shift+P", action: handlePull },
-        { id: "git-push", category: "Git", label: t("app.push"), shortcut: "Ctrl+Shift+U", action: handlePush },
+        { id: "git-pull-rebase", category: "Git", label: t("app.pullRebaseMenu"), action: handlePullRebase },
+        { id: "git-push", category: "Git", label: t("app.push"), shortcut: "Ctrl+Shift+U", action: async () => { await handlePush(); } },
         { id: "git-force-push", category: "Git", label: t("app.forcePushMenu"), description: "--force-with-lease", danger: true, action: handleForcePush },
         { id: "git-manage-remotes", category: "Git", label: t("app.manageRemotesMenu"), action: () => { activeModal = "remote"; } }
       );
@@ -3578,6 +3850,18 @@
         }
       }
 
+      const prevBranchName = previousBranch(activeRepo, currentStatus?.branch ?? "");
+      if (prevBranchName && prevBranchName !== currentStatus?.branch) {
+        cmds.push({
+          id: "switch-previous-branch",
+          category: "Branch",
+          label: t("palette.switchPreviousBranch", { name: prevBranchName }),
+          keywords: ["branch", "checkout", "previous", "switch"],
+          action: async () => {
+            await requestBranchSwitch(prevBranchName);
+          },
+        });
+      }
       // Branches (Deep Branch Search)
       for (const b of branches) {
         const isCurrent = b.is_current;
@@ -3597,8 +3881,7 @@
           keywords: ["branch", "checkout", "switch", b.name],
           action: async () => {
             if (isCurrent) return;
-            await gitService.switchBranch(activeRepo, b.name);
-            await loadRepo(activeRepo);
+            await requestBranchSwitch(b.name);
           },
         });
       }
@@ -3641,14 +3924,16 @@
             action: () => void handleCherryPick(c.sha),
           },
           {
-            id: `commit-revert-${c.sha}`,
+            id: `commit-cancel-${c.sha}`,
             category: "Commit",
-            label: t("palette.revertCommit", { sha: shortSha }),
+            label: c.is_pushed
+              ? t("palette.cancelCommitPushed", { sha: shortSha })
+              : t("palette.cancelCommitLocal", { sha: shortSha }),
             description: c.summary,
-            badge: "Revert",
+            badge: c.is_pushed ? "Revert+Push" : "Batalkan",
             danger: true,
             keywords: ["revert", shortSha, c.sha, c.summary],
-            action: () => handleRevert(c.sha),
+            action: () => handleCancelCommit(c),
           }
         );
       }
@@ -3835,6 +4120,16 @@
                   </span>
                 </button>
                 <div class="popover-divider"></div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="popover-item"
+                  disabled={!currentStatus.has_commits || isLoading}
+                  onclick={handlePullRebase}
+                >
+                  <span>{t("app.pullRebaseMenu")}</span>
+                  <span class="popover-item-hint">fetch + rebase</span>
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -4451,7 +4746,7 @@
       {/if}
       {#if activeView === "history"}
         <section class="content-panel is-full-width">
-          <History repoPath={activeRepo} {externalEditorLabel} remoteWebUrl={hostingRepoInfo?.web_url || null} accounts={accountOverview.accounts} {commits} searchQuery={historySearch} onSearchChange={(q) => (historySearch = q)} {allBranches} {branches} currentBranch={currentStatus?.branch || ""} selectedBranches={selectedHistoryBranches} onFilterBranches={handleFilterBranches} {tags} onCreateTag={() => openCreateTagModal(null)} onInteractiveRebase={openInteractiveRebase} onTagContextMenu={openSidebarTagContextMenu} onBranchContextMenu={handleHistoryBranchContextMenu} {checkRunsMap} onCherryPick={handleCherryPick} onRevert={handleRevert} onTag={(sha) => openCreateTagModal(sha)} onRenameTag={handleOpenRenameTag} onDeleteTag={handleDeleteTag} onReset={handleReset} onSquash={(idx) => handleOpenSquash(idx)} onEditCommitMessage={handleOpenRewordModal} onMergeBranch={handleMergeBranchFromGraph} onRebaseBranch={handleRebaseBranchFromGraph} onInspectFile={(fp, mode) => (inspectFileState = { path: fp, mode })} onAiExplainCommit={handleAiExplainCommit} onRevealFile={openInFileManagerTarget} onOpenInEditor={openInEditorFile} onLoadMoreCommits={handleLoadMoreCommits} {hasMoreCommits} onCompare={openCompareModal} />
+          <History repoPath={activeRepo} {externalEditorLabel} remoteWebUrl={hostingRepoInfo?.web_url || null} accounts={accountOverview.accounts} {commits} searchQuery={historySearch} onSearchChange={(q) => (historySearch = q)} {allBranches} {branches} currentBranch={currentStatus?.branch || ""} selectedBranches={selectedHistoryBranches} onFilterBranches={handleFilterBranches} {tags} onCreateTag={() => openCreateTagModal(null)} onInteractiveRebase={openInteractiveRebase} onTagContextMenu={openSidebarTagContextMenu} onBranchContextMenu={handleHistoryBranchContextMenu} {checkRunsMap} onCherryPick={handleCherryPick} onCancelCommit={handleCancelCommit} onTag={(sha) => openCreateTagModal(sha)} onRenameTag={handleOpenRenameTag} onDeleteTag={handleDeleteTag} onReset={handleReset} onSquash={(idx) => handleOpenSquash(idx)} onEditCommitMessage={handleOpenRewordModal} onMergeBranch={handleMergeBranchFromGraph} onRebaseBranch={handleRebaseBranchFromGraph} onInspectFile={(fp, mode) => (inspectFileState = { path: fp, mode })} onAiExplainCommit={handleAiExplainCommit} onRevealFile={openInFileManagerTarget} onOpenInEditor={openInEditorFile} onLoadMoreCommits={handleLoadMoreCommits} {hasMoreCommits} onCompare={openCompareModal} />
         </section>
       {/if}
     </main>
@@ -4521,8 +4816,7 @@
     {isLoadingBranches}
     initialRenameBranch={branchModalInitialRename}
     onInspectBranch={inspectBranchDivergence}
-    hasDirtyFiles={currentStatus.files.length > 0}
-    dirtyFileCount={currentStatus.files.length}
+    onSwitchBranch={(name, opts) => requestBranchSwitch(name, opts)}
     {hasRemote}
     hasCommits={currentStatus.has_commits}
     onClose={() => {
@@ -4810,6 +5104,15 @@
   onStashAndProceed={handleStashAndProceed}
 />
 
+<BranchSwitchCarryModal
+  open={branchCarryState.open}
+  repo={branchCarryState.repo}
+  preview={branchCarryState.preview}
+  onClose={handleBranchCarryClose}
+  onCarry={handleBranchCarry}
+  onOpenWorktree={handleCarryOpenWorktree}
+/>
+
 <PullFirstModal
   open={pullFirstModalState.open}
   repo={pullFirstModalState.repo}
@@ -4820,6 +5123,13 @@
   }}
   onPullAndRetry={handlePullAndRetryPushFromModal}
   onFetchOnly={handleFetchOnlyFromModal}
+/>
+
+<PullMessageModal
+  open={pullMessageState.open}
+  branchName={currentStatus?.branch ?? ""}
+  onConfirm={(message) => { const cb = pullMessageState.onConfirm; closePullMessageDialog(); cb?.(message); }}
+  onCancel={() => { const cb = pullMessageState.onCancel; closePullMessageDialog(); cb?.(); }}
 />
 
 <LargeFileModal

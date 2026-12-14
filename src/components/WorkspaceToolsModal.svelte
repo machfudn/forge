@@ -563,7 +563,7 @@
         {:else if filteredReflog.length === 0}
           <div class="empty-state"><span>{t("tools.reflogNoMatch")}</span></div>
         {:else}
-          <div class="list-box" style="max-height: 380px;">
+          <div class="list-box tools-list-fill">
             {#each filteredReflog as entry, i (entry.sha + '-' + entry.selector + '-' + i)}
               {@const badge = getActionBadgeInfo(entry.action)}
               <div class="list-row">
@@ -744,7 +744,7 @@
         {:else if filteredSubmodules.length === 0}
           <div class="empty-state"><span>{t("tools.submodulesNoMatch")}</span></div>
         {:else}
-          <div class="list-box" style="max-height: 380px;">
+          <div class="list-box tools-list-fill">
             {#each filteredSubmodules as sub (sub.path)}
               {@const statusBadge = getSubmoduleStatusBadge(sub.status)}
               <div class="list-row" style="align-items: flex-start; gap: 12px;">
@@ -969,7 +969,7 @@
         {:else if filteredWorktrees.length === 0}
           <div class="empty-state"><span>{t("tools.worktreesNoMatch")}</span></div>
         {:else}
-          <div class="list-box" style="max-height: 380px;">
+          <div class="list-box tools-list-fill">
             {#each filteredWorktrees as wt (wt.path)}
               {@const isCurrent = isCurrentWorkspace(wt.path)}
               <div class="list-row {isCurrent ? 'is-active-workspace' : ''}" style="align-items: flex-start; gap: 12px;">
@@ -1230,3 +1230,11 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .tools-list-fill {
+    flex: 1 1 auto;
+    min-height: 120px;
+    max-height: none;
+  }
+</style>
