@@ -10,6 +10,7 @@ use super::cli;
 pub struct RepoConfig {
     pub user_name: String,
     pub user_email: String,
+    pub object_format: String,
 }
 
 fn parse_user_config_regexp(out: &str) -> RepoConfig {
@@ -33,13 +34,22 @@ fn parse_user_config_regexp(out: &str) -> RepoConfig {
     RepoConfig {
         user_name,
         user_email,
+        object_format: "sha1".to_string(),
     }
 }
 
 pub fn get_repo_config(repo: &str) -> Result<RepoConfig, String> {
     let out = cli::run(repo, &["config", "--get-regexp", r"^user\.(name|email)$"])
         .unwrap_or_default();
-    Ok(parse_user_config_regexp(&out))
+    let mut cfg = parse_user_config_regexp(&out);
+    let fmt = cli::run(repo, &["config", "--get", "extensions.objectFormat"])
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if fmt == "sha256" {
+        cfg.object_format = "sha256".to_string();
+    }
+    Ok(cfg)
 }
 
 pub fn set_repo_config(repo: &str, user_name: &str, user_email: &str) -> Result<(), String> {
@@ -77,6 +87,7 @@ pub fn init_repository(
     default_branch: Option<&str>,
     gitignore_content: Option<&str>,
     license_content: Option<&str>,
+    object_format: Option<&str>,
 ) -> Result<String, String> {
     let path = target_path.trim();
     if path.is_empty() {
@@ -90,7 +101,16 @@ pub fn init_repository(
     let branch = default_branch.unwrap_or("main").trim();
     let branch_arg = if branch.is_empty() { "main" } else { branch };
 
-    cli::run_raw(path, &["init", "-b", branch_arg])?;
+    let mut init_args = vec!["init", "-b", branch_arg];
+    let fmt_arg;
+    if let Some(fmt) = object_format.map(|s| s.trim().to_ascii_lowercase()) {
+        if fmt == "sha256" || fmt == "sha1" {
+            fmt_arg = format!("--object-format={fmt}");
+            init_args.push(&fmt_arg);
+        }
+    }
+
+    cli::run_raw(path, &init_args)?;
 
     if let Some(gi) = gitignore_content {
         let trimmed = gi.trim();
@@ -362,7 +382,7 @@ mod tests {
 
     #[test]
     fn reject_empty_init_path() {
-        assert!(init_repository("   ", None, None, None).is_err());
+        assert!(init_repository("   ", None, None, None, None).is_err());
     }
 
     #[test]
@@ -377,7 +397,7 @@ mod tests {
         std::fs::write(root.join(".gitignore"), "custom-keep\n").unwrap();
         assert_eq!(get_repo_path_state(root.to_str().unwrap()), "non_git");
 
-        init_repository(root.to_str().unwrap(), Some("main"), Some("ignored/\n"), None).unwrap();
+        init_repository(root.to_str().unwrap(), Some("main"), Some("ignored/\n"), None, None).unwrap();
         assert_eq!(get_repo_path_state(root.to_str().unwrap()), "git");
         // Existing .gitignore must not be overwritten
         assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), "custom-keep\n");
@@ -400,7 +420,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("forge-batch-repos-{nanos}"));
         let valid = root.join("valid");
         let missing = root.join("missing");
-        init_repository(valid.to_str().unwrap(), Some("main"), None, None).unwrap();
+        init_repository(valid.to_str().unwrap(), Some("main"), None, None, None).unwrap();
 
         let paths = vec![
             valid.to_string_lossy().to_string(),
@@ -420,7 +440,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("forge-repo-summary-{nanos}"));
         let repo_dir = root.join("app");
         let missing_dir = root.join("missing");
-        init_repository(repo_dir.to_str().unwrap(), Some("main"), None, None).unwrap();
+        init_repository(repo_dir.to_str().unwrap(), Some("main"), None, None, None).unwrap();
 
         let run_git = |args: &[&str]| {
             let out = crate::system::command_no_window("git")
