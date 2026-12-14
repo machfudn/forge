@@ -393,11 +393,11 @@ jobs:
           mkdir -p dist-cli
           if [ "$PLATFORM" = "windows-latest" ]; then
             BIN="target/release/forge.exe"
-            OUT="dist-cli/Forge-CLI_${VERSION}_windows_x64-portable.exe"
+            OUT="dist-cli/Forge-CLI-TUI_${VERSION}_windows_x64-portable.exe"
             if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
             cp "$BIN" "$OUT"
           elif [ "$PLATFORM" = "macos-latest" ]; then
-            OUT="dist-cli/Forge-CLI_${VERSION}_macos_universal-portable.tar.gz"
+            OUT="dist-cli/Forge-CLI-TUI_${VERSION}_macos_universal-portable.tar.gz"
             BIN_ARM="target/aarch64-apple-darwin/release/forge"
             BIN_X64="target/x86_64-apple-darwin/release/forge"
             if [ ! -f "$BIN_ARM" ]; then echo "Binary $BIN_ARM not found"; exit 1; fi
@@ -408,7 +408,7 @@ jobs:
             tar -czf "$OUT" -C dist-cli/stage forge
           else
             BIN="target/release/forge"
-            OUT="dist-cli/Forge-CLI_${VERSION}_linux_x64-portable.tar.gz"
+            OUT="dist-cli/Forge-CLI-TUI_${VERSION}_linux_x64-portable.tar.gz"
             if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
             mkdir -p dist-cli/stage
             cp "$BIN" dist-cli/stage/forge
