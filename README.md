@@ -96,14 +96,20 @@ Precompiled releases are available for Windows, Linux, and macOS on the [Latest 
 
 ## CLI Shortcut
 
-Launch Forge Desktop directly into any repository directory from your terminal:
+The standalone `forge` CLI/TUI binary is a separate download from the [Releases](https://github.com/machfudn/forge-desktop/releases) page — look for the `Forge-CLI_<version>_<platform>-portable` assets (`.exe` on Windows, `.tar.gz` on Linux/macOS) alongside the Forge Desktop installers. It is not bundled with the desktop app.
+
+Launch the interactive TUI (the default when no subcommand is given) in any repository directory from your terminal:
 
 ```bash
-# Open current repository
-forge .
+# TUI for the current repository
+forge
+forge tui
 
-# Open specific repository path
-forge ~/projects/my-app
+# TUI for a specific repository path
+forge -C ~/projects/my-app tui
+
+# Non-interactive subcommands, e.g.
+forge status
 ```
 
 > [!TIP]
@@ -112,7 +118,7 @@ forge ~/projects/my-app
 >   ```bash
 >   sudo ln -sf /path/to/forge /usr/local/bin/forge
 >   ```
-> - **Windows**: Add the directory containing `forge-desktop.exe` to your user `PATH` environment variable.
+> - **Windows**: Add the directory containing `forge.exe` to your user `PATH` environment variable.
 
 ---
 

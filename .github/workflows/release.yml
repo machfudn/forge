@@ -257,7 +257,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          $bin = "src-tauri/target/release/forge-desktop.exe"
+          $bin = "target/release/forge-desktop.exe"
           if (-not (Test-Path $bin)) { throw "Binary $bin not found" }
           New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
           $portableExe = "dist-portable/Forge-Desktop_${env:VERSION}_windows_x64-portable.exe"
@@ -285,7 +285,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          BIN="src-tauri/target/release/forge-desktop"
+          BIN="target/release/forge-desktop"
           if [ ! -f "$BIN" ]; then
             echo "Binary $BIN not found"
             exit 1
@@ -314,7 +314,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          APP_DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos/Forge Desktop.app"
+          APP_DIR="target/universal-apple-darwin/release/bundle/macos/Forge Desktop.app"
           if [ ! -d "$APP_DIR" ]; then
             echo "Bundle $APP_DIR not found"
             exit 1
@@ -333,9 +333,102 @@ jobs:
             --data-binary "@${OUT}" \
             "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
 
+  build-cli:
+    name: Build CLI (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+          - platform: ubuntu-22.04
+          - platform: windows-latest
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Sync Manifest Versions
+        env:
+          RELEASE_REF_NAME: ${{ needs.prepare.outputs.tag_name }}
+          INPUT_VERSION: ${{ needs.prepare.outputs.version }}
+          INPUT_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          INPUT_DRAFT: ${{ needs.prepare.outputs.draft }}
+        run: node scripts/release-meta.mjs sync
+
+      - name: Build forge CLI
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [ "$PLATFORM" = "macos-latest" ]; then
+            cargo build --release -p forge-cli --target aarch64-apple-darwin
+            cargo build --release -p forge-cli --target x86_64-apple-darwin
+          else
+            cargo build --release -p forge-cli
+          fi
+
+      - name: Package & Upload CLI Binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p dist-cli
+          if [ "$PLATFORM" = "windows-latest" ]; then
+            BIN="target/release/forge.exe"
+            OUT="dist-cli/Forge-CLI_${VERSION}_windows_x64-portable.exe"
+            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            cp "$BIN" "$OUT"
+          elif [ "$PLATFORM" = "macos-latest" ]; then
+            OUT="dist-cli/Forge-CLI_${VERSION}_macos_universal-portable.tar.gz"
+            BIN_ARM="target/aarch64-apple-darwin/release/forge"
+            BIN_X64="target/x86_64-apple-darwin/release/forge"
+            if [ ! -f "$BIN_ARM" ]; then echo "Binary $BIN_ARM not found"; exit 1; fi
+            if [ ! -f "$BIN_X64" ]; then echo "Binary $BIN_X64 not found"; exit 1; fi
+            mkdir -p dist-cli/stage
+            lipo -create "$BIN_ARM" "$BIN_X64" -output dist-cli/stage/forge
+            chmod +x dist-cli/stage/forge
+            tar -czf "$OUT" -C dist-cli/stage forge
+          else
+            BIN="target/release/forge"
+            OUT="dist-cli/Forge-CLI_${VERSION}_linux_x64-portable.tar.gz"
+            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            mkdir -p dist-cli/stage
+            cp "$BIN" dist-cli/stage/forge
+            chmod +x dist-cli/stage/forge
+            tar -czf "$OUT" -C dist-cli/stage forge
+          fi
+          NAME=$(basename "$OUT")
+          EXISTING_ID=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\"${NAME}\") | .id" | head -n1 || true)
+          if [ -n "$EXISTING_ID" ]; then
+            gh api -X DELETE "repos/${REPO}/releases/assets/${EXISTING_ID}" >/dev/null
+          fi
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@${OUT}" \
+            "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
+
   finalize-release:
     name: Generate Checksums & Sign Release
-    needs: [prepare, build-tauri]
+    needs: [prepare, build-tauri, build-cli]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:

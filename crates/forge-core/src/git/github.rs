@@ -322,7 +322,7 @@ fn format_api_http_error(resp: &GitHubHttpResponse) -> String {
     format!("GitHub API error ({}): {msg}", resp.status_code)
 }
 
-pub(crate) fn github_api_request(
+pub fn github_api_request(
     method: &str,
     url: &str,
     json_body: Option<&str>,

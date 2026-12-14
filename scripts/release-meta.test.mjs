@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   buildReleaseNotes,
   categorizeCommit,
   formatChangelog,
   parseGitCommits,
   parseReleaseMeta,
+  syncManifests,
 } from "./release-meta.mjs";
 
 test("main branch follows manifest version for stable and explicit beta", () => {
@@ -152,4 +156,40 @@ a2873d2\tMachfudin\tfix(ui): prevent push dropdown popover from clipping
   assert.match(changelog, /#### Maintenance & Dependencies[\s\S]*- chore\(deps-dev\)\(deps-dev\): bump typescript from 6.0.3 to 7.0.2 \(2d867db\) in #7/);
   assert.match(changelog, /## New Contributors[\s\S]*@dependabot\[bot\]/);
   assert.match(changelog, /\*\*Full Changelog\*\*: https:\/\/github\.com\/machfudn\/forge-desktop\/compare\/v1\.1\.5\.\.\.v1\.1\.6/);
+});
+
+test("syncManifests syncs version to all manifests incl. forge-core/forge-cli", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "forge-release-"));
+  try {
+    const write = (rel, content) => {
+      const p = path.join(root, rel);
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, content);
+    };
+    const cargo = (name) =>
+      `[package]\nname = "${name}"\nversion = "0.0.1"\n\n[dependencies]\nserde = { version = "1" }\n`;
+    write("package.json", JSON.stringify({ name: "forge", version: "0.0.1" }));
+    write("src-tauri/tauri.conf.json", JSON.stringify({ version: "0.0.1", bundle: {} }));
+    write("src-tauri/Cargo.toml", cargo("forge-desktop"));
+    write("crates/forge-core/Cargo.toml", cargo("forge-core"));
+    write("crates/forge-cli/Cargo.toml", cargo("forge-cli").replaceAll("\n", "\r\n"));
+
+    syncManifests(root, { version: "1.2.3", wixVersion: null });
+
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version, "1.2.3");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8")).version, "1.2.3");
+    for (const rel of ["src-tauri/Cargo.toml", "crates/forge-core/Cargo.toml"]) {
+      const raw = fs.readFileSync(path.join(root, rel), "utf8");
+      assert.match(raw, /\[package\][\s\S]*?^version\s*=\s*"1\.2\.3"/m, rel);
+      assert.doesNotMatch(raw, /version = "0\.0\.1"/, rel);
+      assert.match(raw, /serde = \{ version = "1" \}/, rel);
+    }
+    const cliRaw = fs.readFileSync(path.join(root, "crates/forge-cli/Cargo.toml"), "utf8");
+    assert.match(cliRaw, /\[package\][\s\S]*?^version\s*=\s*"1\.2\.3"/m);
+    assert.doesNotMatch(cliRaw, /version = "0\.0\.1"/);
+    assert.ok(cliRaw.includes("\r\n"));
+    assert.doesNotMatch(cliRaw, /[^\r]\n/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
