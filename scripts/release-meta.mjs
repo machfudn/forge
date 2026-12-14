@@ -106,17 +106,23 @@ export function syncManifests(rootDir, { version, wixVersion }) {
   }
   fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + "\n");
 
-  const cargoPath = path.join(rootDir, "src-tauri", "Cargo.toml");
-  const cargoRaw = fs.readFileSync(cargoPath, "utf8");
-  const eol = cargoRaw.includes("\r\n") ? "\r\n" : "\n";
-  const updatedCargo = cargoRaw.replace(
-    /(\[package\][\s\S]*?^version\s*=\s*)"[^"]*"/m,
-    `$1"${version}"`
-  );
-  if (updatedCargo === cargoRaw && !cargoRaw.includes(`version = "${version}"`)) {
-    throw new Error("Failed to sync version in src-tauri/Cargo.toml");
+  for (const rel of [
+    ["src-tauri", "Cargo.toml"],
+    ["crates", "forge-core", "Cargo.toml"],
+    ["crates", "forge-cli", "Cargo.toml"],
+  ]) {
+    const cargoPath = path.join(rootDir, ...rel);
+    const cargoRaw = fs.readFileSync(cargoPath, "utf8");
+    const eol = cargoRaw.includes("\r\n") ? "\r\n" : "\n";
+    const updatedCargo = cargoRaw.replace(
+      /(\[package\][\s\S]*?^version\s*=\s*)"[^"]*"/m,
+      `$1"${version}"`
+    );
+    if (updatedCargo === cargoRaw && !cargoRaw.includes(`version = "${version}"`)) {
+      throw new Error(`Failed to sync version in ${rel.join("/")}`);
+    }
+    fs.writeFileSync(cargoPath, updatedCargo.replace(/\r?\n/g, eol));
   }
-  fs.writeFileSync(cargoPath, updatedCargo.replace(/\r?\n/g, eol));
 }
 
 export const CATEGORY_ORDER = [

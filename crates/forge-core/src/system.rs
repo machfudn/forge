@@ -1050,7 +1050,7 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
             }
         }
 
-        if tauri_plugin_opener::open_path(p, None::<&str>).is_ok() {
+        if open::that(p).is_ok() {
             return Ok(());
         }
         if p.is_file() {
@@ -1065,7 +1065,7 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        if tauri_plugin_opener::open_path(p, None::<&str>).is_ok() {
+        if open::that(p).is_ok() {
             return Ok(());
         }
         if p.is_file() && Command::new("open").arg("-t").arg(p).spawn().is_ok() {
@@ -1076,7 +1076,7 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        tauri_plugin_opener::open_path(p, None::<&str>)
+        open::that(p)
             .map_err(|e| format!("Gagal membuka dengan aplikasi default sistem: {e}"))
     }
 }

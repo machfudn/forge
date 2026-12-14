@@ -32,9 +32,9 @@ updates:
         update-types:
           - "major"
 
-  # 2. Rust & Tauri backend dependencies (src-tauri Cargo crates)
+  # 2. Rust & Tauri workspace dependencies (root Cargo workspace)
   - package-ecosystem: "cargo"
-    directory: "/src-tauri"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -96,6 +96,23 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm ci
 
+      - name: Verify Workspace Versions Match
+        shell: bash
+        run: |
+          node -e "
+            const { execSync } = require('child_process');
+            const meta = JSON.parse(execSync('cargo metadata --format-version=1 --no-deps', { encoding: 'utf8' }));
+            const versions = [...new Set(meta.workspace_members.map((id) => {
+              const p = meta.packages.find((x) => x.id === id);
+              return p && p.version;
+            }))];
+            if (versions.length !== 1 || !versions[0]) {
+              console.error('Workspace version mismatch:', versions.join(', '));
+              process.exit(1);
+            }
+            console.log('All workspace members at version ' + versions[0]);
+          "
+
       - name: Cargo Check
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 

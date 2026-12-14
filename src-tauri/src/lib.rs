@@ -1,8 +1,5 @@
-pub mod ai;
+pub use forge_core::{ai, diagnostics, git, system};
 pub mod commands;
-pub mod diagnostics;
-pub mod git;
-pub mod system;
 pub mod terminal;
 pub mod updater;
 use crate::ai::AiManager;

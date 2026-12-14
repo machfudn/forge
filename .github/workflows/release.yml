@@ -333,9 +333,95 @@ jobs:
             --data-binary "@${OUT}" \
             "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
 
+  build-cli:
+    name: Build CLI (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Sync Manifest Versions
+        env:
+          RELEASE_REF_NAME: ${{ needs.prepare.outputs.tag_name }}
+          INPUT_VERSION: ${{ needs.prepare.outputs.version }}
+          INPUT_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          INPUT_DRAFT: ${{ needs.prepare.outputs.draft }}
+        run: node scripts/release-meta.mjs sync
+
+      - name: Build forge CLI
+        shell: bash
+        run: cargo build --release -p forge-cli --manifest-path Cargo.toml ${{ matrix.args }}
+
+      - name: Package & Upload CLI Binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p dist-cli
+          if [ "$PLATFORM" = "windows-latest" ]; then
+            BIN="target/release/forge.exe"
+            OUT="dist-cli/Forge-CLI_${VERSION}_windows_x64-portable.exe"
+            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            cp "$BIN" "$OUT"
+          elif [ "$PLATFORM" = "macos-latest" ]; then
+            BIN="target/universal-apple-darwin/release/forge"
+            OUT="dist-cli/Forge-CLI_${VERSION}_macos_universal-portable.tar.gz"
+            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            mkdir -p dist-cli/stage
+            cp "$BIN" dist-cli/stage/forge
+            chmod +x dist-cli/stage/forge
+            tar -czf "$OUT" -C dist-cli/stage forge
+          else
+            BIN="target/release/forge"
+            OUT="dist-cli/Forge-CLI_${VERSION}_linux_x64-portable.tar.gz"
+            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            mkdir -p dist-cli/stage
+            cp "$BIN" dist-cli/stage/forge
+            chmod +x dist-cli/stage/forge
+            tar -czf "$OUT" -C dist-cli/stage forge
+          fi
+          NAME=$(basename "$OUT")
+          EXISTING_ID=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\"${NAME}\") | .id" | head -n1 || true)
+          if [ -n "$EXISTING_ID" ]; then
+            gh api -X DELETE "repos/${REPO}/releases/assets/${EXISTING_ID}" >/dev/null
+          fi
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@${OUT}" \
+            "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
+
   finalize-release:
     name: Generate Checksums & Sign Release
-    needs: [prepare, build-tauri]
+    needs: [prepare, build-tauri, build-cli]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
