@@ -257,7 +257,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          $bin = "src-tauri/target/release/forge-desktop.exe"
+          $bin = "target/release/forge-desktop.exe"
           if (-not (Test-Path $bin)) { throw "Binary $bin not found" }
           New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
           $portableExe = "dist-portable/Forge-Desktop_${env:VERSION}_windows_x64-portable.exe"
@@ -285,7 +285,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          BIN="src-tauri/target/release/forge-desktop"
+          BIN="target/release/forge-desktop"
           if [ ! -f "$BIN" ]; then
             echo "Binary $BIN not found"
             exit 1
@@ -314,7 +314,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          APP_DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos/Forge Desktop.app"
+          APP_DIR="target/universal-apple-darwin/release/bundle/macos/Forge Desktop.app"
           if [ ! -d "$APP_DIR" ]; then
             echo "Bundle $APP_DIR not found"
             exit 1
@@ -344,11 +344,8 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: --target universal-apple-darwin
           - platform: ubuntu-22.04
-            args: ""
           - platform: windows-latest
-            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -374,7 +371,15 @@ jobs:
 
       - name: Build forge CLI
         shell: bash
-        run: cargo build --release -p forge-cli --manifest-path Cargo.toml ${{ matrix.args }}
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [ "$PLATFORM" = "macos-latest" ]; then
+            cargo build --release -p forge-cli --target aarch64-apple-darwin
+            cargo build --release -p forge-cli --target x86_64-apple-darwin
+          else
+            cargo build --release -p forge-cli
+          fi
 
       - name: Package & Upload CLI Binary
         shell: bash
@@ -392,11 +397,13 @@ jobs:
             if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
             cp "$BIN" "$OUT"
           elif [ "$PLATFORM" = "macos-latest" ]; then
-            BIN="target/universal-apple-darwin/release/forge"
             OUT="dist-cli/Forge-CLI_${VERSION}_macos_universal-portable.tar.gz"
-            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
+            BIN_ARM="target/aarch64-apple-darwin/release/forge"
+            BIN_X64="target/x86_64-apple-darwin/release/forge"
+            if [ ! -f "$BIN_ARM" ]; then echo "Binary $BIN_ARM not found"; exit 1; fi
+            if [ ! -f "$BIN_X64" ]; then echo "Binary $BIN_X64 not found"; exit 1; fi
             mkdir -p dist-cli/stage
-            cp "$BIN" dist-cli/stage/forge
+            lipo -create "$BIN_ARM" "$BIN_X64" -output dist-cli/stage/forge
             chmod +x dist-cli/stage/forge
             tar -czf "$OUT" -C dist-cli/stage forge
           else
