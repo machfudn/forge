@@ -26,6 +26,7 @@ dist-ssr
 # Rust target
 src-tauri/target/
 **/target/
+target-verify/
 
 # Tests, QA reports, and artifacts
 tests/
@@ -35,6 +36,10 @@ coverage/
 *.lcov
 test-results/
 playwright-report/
+.playwright-cli/
+dist-portable/
+dist-cli/
+dist-release/
 *.profraw
 
 # Agent internal files, design specs, and documentation
