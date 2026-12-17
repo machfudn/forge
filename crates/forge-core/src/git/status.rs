@@ -336,7 +336,16 @@ pub fn abort_cherry_pick(repo: &str) -> Result<(), String> {
 }
 
 pub fn continue_cherry_pick(repo: &str) -> Result<String, String> {
-    cli::run(repo, &["-c", "core.editor=true", "cherry-pick", "--continue"])
+    match cli::run(repo, &["-c", "core.editor=true", "cherry-pick", "--continue"]) {
+        Ok(out) => Ok(out),
+        Err(err)
+            if err.contains("previous cherry-pick is now empty")
+                || err.contains("cherry-pick --skip") =>
+        {
+            cli::run(repo, &["cherry-pick", "--skip"])
+        }
+        Err(err) => Err(err),
+    }
 }
 
 pub fn abort_revert(repo: &str) -> Result<(), String> {

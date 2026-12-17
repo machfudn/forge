@@ -537,6 +537,13 @@ pub fn switch_branch_with_carry(
             }
             match cli::run(repo, &["cherry-pick", &commit.sha]) {
                 Ok(_) => carried_commits += 1,
+                Err(e)
+                    if e.contains("previous cherry-pick is now empty")
+                        || e.contains("cherry-pick --skip") =>
+                {
+                    let _ = cli::run(repo, &["cherry-pick", "--skip"]);
+                    warnings.push(format!("Commit {} sudah ada / kosong, dilewati", commit.short_sha));
+                }
                 Err(e) => {
                     return Err(format!("Berhasil pindah ke {resolved}, tetapi cherry-pick {} gagal: {e}. Selesaikan konflik lalu Continue, atau Abort dari panel operasi. Perubahan file tetap di stash@{{0}}.", commit.short_sha))
                 }
