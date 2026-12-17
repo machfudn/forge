@@ -3104,6 +3104,15 @@
     commits = await gitService.getCommitHistory(repo, commitHistoryLimit, allBranches);
   }
 
+  function openFirstConflictInEditor() {
+    const firstConflict = currentStatus?.files.find((f) => f.is_conflict);
+    if (firstConflict) {
+      conflictFilePath = firstConflict.path;
+      return true;
+    }
+    return false;
+  }
+
   async function requestBranchSwitch(
     name: string,
     opts?: { bypassDialog?: boolean }
@@ -3117,6 +3126,8 @@
         setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
         return outcome;
       } catch (err) {
+        await loadRepo(repo);
+        openFirstConflictInEditor();
         setStatus(String(err), true);
         return null;
       }
@@ -3135,6 +3146,8 @@
         setStatus(t("branchSwitch.switched", { name: outcome.target_branch }));
         return outcome;
       } catch (err) {
+        await loadRepo(repo);
+        openFirstConflictInEditor();
         setStatus(String(err), true);
         return null;
       }
@@ -3150,6 +3163,7 @@
     const outcome = await gitService.switchBranchWithCarry(repo, target, mode);
     branchCarryState.open = false;
     await finishBranchSwitch(repo, outcome);
+    openFirstConflictInEditor();
     if (outcome.warnings.length > 0) {
       setStatus(outcome.warnings.join(" "), true);
     } else if (outcome.carried_files && outcome.carried_commits > 0) {
@@ -4996,8 +5010,10 @@
     initialFilePath={conflictFilePath}
     onClose={() => (conflictFilePath = null)}
     onResolved={async () => {
-      conflictFilePath = null;
       await loadRepo(activeRepo);
+      if (!openFirstConflictInEditor()) {
+        conflictFilePath = null;
+      }
     }}
     onStatus={setStatus}
   />

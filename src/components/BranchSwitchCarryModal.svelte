@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n/index.svelte";
+  import { localizeBackendError } from "../utils/errorLocalization";
   import { pathBaseName } from "../utils/path";
   import type { BranchCarryMode, BranchSwitchPreview } from "../types/git";
 
@@ -36,7 +37,7 @@
     if (open) {
       carryError = "";
       selectedMode =
-        hasDirty && hasCommits ? "both" : hasDirty ? "files_only" : "commits_only";
+        hasDirty && hasCommits ? "both" : hasDirty ? "files_only" : "neither";
     }
   });
 
@@ -144,7 +145,7 @@
     try {
       await onCarry(selectedMode);
     } catch (err) {
-      carryError = String(err);
+      carryError = localizeBackendError(err);
     } finally {
       isCarrying = false;
     }
