@@ -8628,3 +8628,68 @@ select optgroup {
   padding: 1px 6px;
   border-radius: 4px;
 }
+
+/* Per-line diff highlighting in ConflictEditorModal */
+.conflict-diff-lines {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+}
+
+.conflict-diff-line {
+  display: flex;
+  align-items: stretch;
+  padding: 0 8px;
+  border-left: 3px solid transparent;
+  white-space: pre;
+}
+
+.conflict-diff-line.is-ours-changed {
+  background-color: var(--diff-add-bg);
+  color: var(--diff-add-text);
+  border-left-color: var(--diff-add-text);
+}
+
+.conflict-diff-line.is-theirs-changed {
+  background-color: var(--diff-del-bg);
+  color: var(--diff-del-text);
+  border-left-color: var(--diff-del-text);
+}
+
+.conflict-diff-gutter {
+  flex: 0 0 36px;
+  color: var(--text-muted, #888);
+  opacity: 0.65;
+  user-select: none;
+  text-align: right;
+  padding-right: 10px;
+}
+
+.conflict-diff-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.conflict-block-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 6px 0;
+  max-height: 110px;
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+  background: var(--bg-secondary, rgba(0, 0, 0, 0.2));
+  padding: 4px 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+
+.conflict-block-side {
+  min-width: 0;
+  overflow-x: auto;
+}

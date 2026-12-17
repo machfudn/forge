@@ -27,6 +27,7 @@
   let outputText = $state("");
   let loading = $state(false);
   let saving = $state(false);
+  let aborting = $state(false);
   let aiBusyBlock = $state<number | "all" | null>(null);
   let showBase = $state(false);
   let errorMsg = $state("");
@@ -97,6 +98,70 @@
       outputText = next.join("\n");
     }
   }
+
+  interface DiffLine {
+    lineNum: number;
+    text: string;
+    changed: boolean;
+  }
+
+  function computeSideDiffLines(primary: string, other: string): DiffLine[] {
+    const a = primary.split("\n");
+    const b = other.split("\n");
+    if (a.length * b.length > 250000) {
+      const otherSet = new Set(b);
+      return a.map((text, idx) => ({
+        lineNum: idx + 1,
+        text,
+        changed: !otherSet.has(text),
+      }));
+    }
+    const m = a.length;
+    const n = b.length;
+    const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const matched = new Uint8Array(m);
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        matched[i] = 1;
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+    return a.map((text, idx) => ({
+      lineNum: idx + 1,
+      text,
+      changed: matched[idx] === 0,
+    }));
+  }
+
+  let oursDiffLines = $derived(
+    conflictData?.ours_content != null
+      ? computeSideDiffLines(
+          conflictData.ours_content,
+          conflictData.theirs_content ?? conflictData.base_content ?? ""
+        )
+      : []
+  );
+
+  let theirsDiffLines = $derived(
+    conflictData?.theirs_content != null
+      ? computeSideDiffLines(
+          conflictData.theirs_content,
+          conflictData.ours_content ?? conflictData.base_content ?? ""
+        )
+      : []
+  );
 
   function resolveAllSide(side: "ours" | "theirs" | "both") {
     const lines = outputText.replace(/\r\n/g, "\n").split("\n");
@@ -201,6 +266,27 @@
       saving = false;
     }
   }
+
+  async function handleAbortOperation() {
+    if (aborting || !repoPath) return;
+    aborting = true;
+    errorMsg = "";
+    try {
+      for (const fn of [gitService.abortMerge, gitService.abortCherryPick, gitService.abortRebase, gitService.abortRevert]) {
+        try {
+          await fn(repoPath);
+          onStatus?.("Operation aborted");
+          onClose();
+          return;
+        } catch {
+          // Try next abortable state
+        }
+      }
+      errorMsg = "No active merge, cherry-pick, rebase, or revert to abort.";
+    } finally {
+      aborting = false;
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -217,6 +303,11 @@
     <div class="modal-header">
       <div style="display: flex; align-items: center; gap: 10px;">
         <h3>{t("conflict.title")}</h3>
+        {#if conflictedFiles.length > 1}
+          <span class="badge-neutral tabular-nums">
+            {conflictedFiles.indexOf(selectedFile) + 1} / {conflictedFiles.length}
+          </span>
+        {/if}
         <span class="badge-neutral tabular-nums">
           {remainingMarkerCount === 0
             ? t("conflict.markersClean")
@@ -240,6 +331,15 @@
           onclick={handleAiResolveWholeFile}
         >
           {aiBusyBlock === "all" ? t("conflict.aiResolving") : `✦ ${t("conflict.aiResolveFile")}`}
+        </button>
+        <button
+          type="button"
+          class="btn-secondary btn-xs"
+          disabled={aborting || saving}
+          onclick={handleAbortOperation}
+          title="Abort merge, cherry-pick, or rebase and restore clean state"
+        >
+          {aborting ? "Aborting..." : "Abort"}
         </button>
         <button type="button" class="btn-secondary btn-xs" onclick={onClose}>{t("common.close")}</button>
       </div>
@@ -274,8 +374,19 @@
         {:else if conflictData}
           <div class="conflict-panes {showBase ? 'has-base' : ''}">
             <div class="conflict-pane">
-              <div class="conflict-pane-head ours">{t("conflict.oursPane")}</div>
-              <pre class="conflict-code">{conflictData.ours_content ?? t("conflict.stageUnavailable")}</pre>
+              <div class="conflict-pane-head ours">{t("conflict.oursPane")} (Current)</div>
+              {#if conflictData.ours_content != null}
+                <div class="conflict-code conflict-diff-lines">
+                  {#each oursDiffLines as line (line.lineNum)}
+                    <div class="conflict-diff-line" class:is-ours-changed={line.changed}>
+                      <span class="conflict-diff-gutter">{line.lineNum}</span>
+                      <span class="conflict-diff-text">{line.text || " "}</span>
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <pre class="conflict-code">{t("conflict.stageUnavailable")}</pre>
+              {/if}
             </div>
             {#if showBase}
               <div class="conflict-pane">
@@ -284,8 +395,19 @@
               </div>
             {/if}
             <div class="conflict-pane">
-              <div class="conflict-pane-head theirs">{t("conflict.theirsPane")}</div>
-              <pre class="conflict-code">{conflictData.theirs_content ?? t("conflict.stageUnavailable")}</pre>
+              <div class="conflict-pane-head theirs">{t("conflict.theirsPane")} (Incoming)</div>
+              {#if conflictData.theirs_content != null}
+                <div class="conflict-code conflict-diff-lines">
+                  {#each theirsDiffLines as line (line.lineNum)}
+                    <div class="conflict-diff-line" class:is-theirs-changed={line.changed}>
+                      <span class="conflict-diff-gutter">{line.lineNum}</span>
+                      <span class="conflict-diff-text">{line.text || " "}</span>
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <pre class="conflict-code">{t("conflict.stageUnavailable")}</pre>
+              {/if}
             </div>
           </div>
 
@@ -296,6 +418,22 @@
                   <span class="conflict-block-label">
                     #{block.index + 1} (L{block.start_line}–{block.end_line})
                   </span>
+                  <div class="conflict-block-preview">
+                    <div class="conflict-block-side">
+                      {#each computeSideDiffLines(block.ours, block.theirs) as line (line.lineNum)}
+                        <div class="conflict-diff-line" class:is-ours-changed={line.changed}>
+                          <span class="conflict-diff-text">{line.text || " "}</span>
+                        </div>
+                      {/each}
+                    </div>
+                    <div class="conflict-block-side">
+                      {#each computeSideDiffLines(block.theirs, block.ours) as line (line.lineNum)}
+                        <div class="conflict-diff-line" class:is-theirs-changed={line.changed}>
+                          <span class="conflict-diff-text">{line.text || " "}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
                   <div class="conflict-block-actions">
                     <button
                       type="button"
