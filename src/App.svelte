@@ -777,14 +777,24 @@
     const normalizedSecs = Number.isFinite(secs) ? Math.max(0, Math.round(secs)) : 0;
     if (normalizedSecs > 0 && activeRepo) {
       let isAutofetchRunning = false;
+      let consecutiveFailures = 0;
+      let nextAllowedAt = 0;
       autofetchTimer = window.setInterval(async () => {
         if (!activeRepo || isLoading || isAutofetchRunning || activeModal === "reword" || activeModal === "rebase" || activeModal === "squash") return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        const now = Date.now();
+        if (now < nextAllowedAt) return;
         isAutofetchRunning = true;
         try {
-          await gitService.gitFetch(activeRepo);
+          await gitService.gitFetch(activeRepo, undefined, { silent: true });
+          consecutiveFailures = 0;
+          nextAllowedAt = 0;
           await syncRepoState(false);
         } catch {
-          // Silent background network fetch
+          // Silent background network fetch with exponential backoff (capped at 5 min)
+          consecutiveFailures += 1;
+          const backoffMs = Math.min(300_000, normalizedSecs * 1000 * Math.pow(2, consecutiveFailures));
+          nextAllowedAt = Date.now() + backoffMs;
         } finally {
           isAutofetchRunning = false;
         }

@@ -57,13 +57,18 @@ export function logAppError(input: {
   const latest = entries[0];
   if (latest) {
     const latestMs = Date.parse(latest.timestamp);
-    if (Number.isFinite(latestMs) && now - latestMs < 1500) {
-      if (latest.message === message) return;
-      if (
-        input.source === "ui" &&
-        (message.includes(latest.message) || latest.message.includes(message))
-      ) {
+    if (Number.isFinite(latestMs)) {
+      if (latest.source === input.source && latest.message === message && now - latestMs < 10_000) {
         return;
+      }
+      if (now - latestMs < 1500) {
+        if (latest.message === message) return;
+        if (
+          input.source === "ui" &&
+          (message.includes(latest.message) || latest.message.includes(message))
+        ) {
+          return;
+        }
       }
     }
   }
