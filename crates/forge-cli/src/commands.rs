@@ -93,6 +93,30 @@ pub enum Commands {
     },
     /// Run system & git diagnostics
     Diag,
+    /// Manage git worktrees (list)
+    Worktree {
+        #[command(subcommand)]
+        action: Option<WorktreeAction>,
+    },
+    /// Manage git submodules (list)
+    Submodule {
+        #[command(subcommand)]
+        action: Option<SubmoduleAction>,
+    },
+    /// Inspect Git LFS status
+    Lfs,
+    /// Inspect GPG/SSH commit signing configuration
+    Signing,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorktreeAction {
+    List,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SubmoduleAction {
+    List,
 }
 
 #[derive(Subcommand, Debug)]
@@ -363,6 +387,28 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         Commands::Diag => {
             let report = diagnostics::generate_report(Some(repo));
             println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        }
+        Commands::Worktree { action } => {
+            let _ = action;
+            let list = git::list_worktrees(repo)?;
+            for wt in list {
+                println!("{} [{}]", wt.path, wt.branch.unwrap_or_else(|| "detached".to_string()));
+            }
+        }
+        Commands::Submodule { action } => {
+            let _ = action;
+            let list = git::list_submodules(repo)?;
+            for sm in list {
+                println!("{} ({})", sm.path, sm.sha);
+            }
+        }
+        Commands::Lfs => {
+            let status = git::get_lfs_status(repo);
+            println!("installed={} tracked={:?}", status.installed, status.tracked_patterns);
+        }
+        Commands::Signing => {
+            let cfg = git::get_signing_config(repo);
+            println!("gpg_sign={} format={:?} key={:?}", cfg.gpg_sign, cfg.format, cfg.signing_key);
         }
     }
     Ok(())
