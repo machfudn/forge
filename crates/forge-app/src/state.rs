@@ -107,6 +107,7 @@ pub enum DropdownId {
     ConventionalType,
     EmojiPicker,
     TerminalShell,
+    CommitAutocomplete,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -182,6 +183,14 @@ pub struct ContextMenuState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalKind {
+    OpenRepo,
+    CloneRepo,
+    InitRepo,
+    PublishRepo,
+    Remotes,
+    Accounts,
+    Diagnostics,
+    AppLogs,
     Branch,
     BranchSwitchCarry,
     DivergentBranches,
@@ -198,17 +207,29 @@ pub enum ModalKind {
     SshRemoteSwitch,
     LargeFile,
     WorkflowScope,
-    Workspace,
     WorkspaceTools,
     FileInspect,
-    HistoryGithub,
+    CreateTag,
+    RenameTag,
+    SquashCommits,
+    InteractiveRebase,
+    RewordCommit,
+    PullRequests,
     AiAssistant,
     Settings,
     Confirm,
 }
 
 impl ModalKind {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 34] = [
+        Self::OpenRepo,
+        Self::CloneRepo,
+        Self::InitRepo,
+        Self::PublishRepo,
+        Self::Remotes,
+        Self::Accounts,
+        Self::Diagnostics,
+        Self::AppLogs,
         Self::Branch,
         Self::BranchSwitchCarry,
         Self::DivergentBranches,
@@ -225,16 +246,28 @@ impl ModalKind {
         Self::SshRemoteSwitch,
         Self::LargeFile,
         Self::WorkflowScope,
-        Self::Workspace,
         Self::WorkspaceTools,
         Self::FileInspect,
-        Self::HistoryGithub,
+        Self::CreateTag,
+        Self::RenameTag,
+        Self::SquashCommits,
+        Self::InteractiveRebase,
+        Self::RewordCommit,
+        Self::PullRequests,
         Self::AiAssistant,
         Self::Settings,
     ];
 
     pub fn title_key(self) -> &'static str {
         match self {
+            Self::OpenRepo => "wsModal.titleOpen",
+            Self::CloneRepo => "wsModal.titleClone",
+            Self::InitRepo => "wsModal.titleInit",
+            Self::PublishRepo => "wsModal.titlePublish",
+            Self::Remotes => "wsModal.titleRemote",
+            Self::Accounts => "wsModal.titleAuth",
+            Self::Diagnostics => "wsModal.titleDiag",
+            Self::AppLogs => "wsModal.titleLogs",
             Self::Branch => "branchModal.title",
             Self::BranchSwitchCarry => "branchSwitch.title",
             Self::DivergentBranches => "divergentModal.title",
@@ -251,10 +284,14 @@ impl ModalKind {
             Self::SshRemoteSwitch => "sshModal.title",
             Self::LargeFile => "largeFileModal.title",
             Self::WorkflowScope => "workflowModal.title",
-            Self::Workspace => "wsModal.titleOpen",
             Self::WorkspaceTools => "tools.title",
             Self::FileInspect => "inspect.tabBlame",
-            Self::HistoryGithub => "hgModal.titlePrFallback",
+            Self::CreateTag => "hgModal.titleTag",
+            Self::RenameTag => "hgModal.titleRenameTag",
+            Self::SquashCommits => "hgModal.titleSquash",
+            Self::InteractiveRebase => "interactiveRebase.title",
+            Self::RewordCommit => "hgModal.titleReword",
+            Self::PullRequests => "hgModal.titlePrFallback",
             Self::AiAssistant => "ai.assistantTitle",
             Self::Settings => "wsModal.titleSettings",
             Self::Confirm => "common.confirmContinue",
@@ -409,11 +446,18 @@ pub struct ForgeAppState {
     pub active_view: ActiveView,
     pub panel_order_reversed: bool,
     pub workspace_commit_above_files: bool,
+    pub workspace_divider_pct: f32,
+    pub workspace_vertical_pct: f32,
+    pub history_detail_pct: f32,
+    pub history_files_w: f32,
     pub commit_panel_height: f32,
     pub show_file_panel: bool,
     pub show_commit_panel: bool,
     pub show_diff_panel: bool,
     pub transitions: TransitionState,
+    pub pending_init_repo: Option<String>,
+    pub repo_hooks: Option<forge_core::git::GitHooksInfo>,
+    pub hosting_web_url: Option<String>,
 
     // Changes & Commit Box
     pub files: Vec<FileChange>,
@@ -481,6 +525,7 @@ pub struct ForgeAppState {
     // Overlays: Dropdowns, Popovers, Context Menu, Command Palette
     pub open_dropdown: Option<DropdownId>,
     pub dropdown_anchors: HashMap<DropdownId, AnchorRect>,
+    pub dropdown_menu_sizes: HashMap<DropdownId, [f32; 2]>,
     pub dropdown_search_edit: rune::TextEdit,
     pub dropdown_highlight: usize,
     pub sync_popover_open: bool,
@@ -489,6 +534,9 @@ pub struct ForgeAppState {
     pub command_query_edit: rune::TextEdit,
     pub command_palette_highlight: usize,
     pub context_menu: ContextMenuState,
+    pub autocomplete_kind: Option<&'static str>,
+    pub autocomplete_target: &'static str,
+    pub autocomplete_query: String,
 
     // Active Modal & Modal-specific State
     pub active_modal: Option<ModalKind>,
@@ -506,6 +554,10 @@ pub struct ForgeAppState {
     pub branch_modal_tab: BranchModalTab,
     pub branch_search_edit: rune::TextEdit,
     pub branch_rename_target: Option<String>,
+    pub branch_rename_remote: bool,
+    pub branch_delete_remote: bool,
+    pub branch_hovered: Option<String>,
+    pub branch_divergence_map: HashMap<String, AheadBehind>,
     pub branch_switch_target: String,
     pub branch_switch_preview: Option<BranchSwitchPreview>,
     pub branch_carry_conflict: bool,
@@ -525,6 +577,8 @@ pub struct ForgeAppState {
     pub conflict_file_path: String,
     pub conflict_data: Option<ConflictFileData>,
     pub conflict_choices: HashMap<usize, String>, // block idx -> "ours"|"theirs"|"both"
+    pub conflict_manual_mode: bool,
+    pub conflict_manual_edit: rune::TextEdit,
 
     // Stash / Worktree / Tools state
     pub selected_stash_ref: Option<String>,
@@ -538,10 +592,24 @@ pub struct ForgeAppState {
     pub workspace_tab: WorkspaceModalTab,
     pub init_object_format: String, // "sha1" | "sha256"
     pub init_gitignore: String,
+    pub init_auto_commit: bool,
+    pub init_remote_url_edit: rune::TextEdit,
+    pub init_commit_msg_edit: rune::TextEdit,
+    pub publish_private: bool,
+    pub publish_desc_edit: rune::TextEdit,
+    pub active_alias_repo: Option<String>,
     pub repo_summaries: HashMap<String, RepoQuickSummary>,
     pub history_github_tab: HistoryGithubTab,
+    pub pr_tab: usize,
+    pub selected_pr_number: Option<u64>,
+    pub pr_comments: Vec<forge_core::git::github::PullRequestReviewComment>,
+    pub pr_comment_edit: rune::TextEdit,
     pub pull_requests: Vec<PullRequestInfo>,
     pub issues: Vec<IssueInfo>,
+    pub tag_target_sha: Option<String>,
+    pub rename_tag_target: String,
+    pub reword_target_sha: String,
+    pub squash_count: usize,
     pub rebase_plan: Option<InteractiveRebasePlan>,
     pub inspect_tab: InspectTab,
     pub inspect_file_path: String,
@@ -562,11 +630,17 @@ pub struct ForgeAppState {
     pub settings_email_edit: rune::TextEdit,
     pub settings_global_name_edit: rune::TextEdit,
     pub settings_global_email_edit: rune::TextEdit,
+    pub auth_pat_edit: rune::TextEdit,
+    pub auth_host_edit: rune::TextEdit,
+    pub auth_label_edit: rune::TextEdit,
+    pub account_health_map: HashMap<String, String>,
     pub account_manager: AccountManager,
     pub account_overview: AccountOverview,
     pub active_account: Option<AccountProfile>,
     pub diagnostics: Option<DiagnosticReport>,
+    pub runtime_info: Option<forge_core::updater::AppRuntimeInfo>,
     pub update_info: Option<AppUpdateInfo>,
+    pub update_channel: String,
     pub error_logs: Vec<String>,
 
     // Confirmation & Toast Status
@@ -609,11 +683,18 @@ impl Default for ForgeAppState {
             active_view: ActiveView::Changes,
             panel_order_reversed: false,
             workspace_commit_above_files: false,
+            workspace_divider_pct: 0.34,
+            workspace_vertical_pct: 0.56,
+            history_detail_pct: 0.38,
+            history_files_w: 240.0,
             commit_panel_height: 250.0,
             show_file_panel: true,
             show_commit_panel: true,
             show_diff_panel: true,
             transitions: TransitionState::default(),
+            pending_init_repo: None,
+            repo_hooks: None,
+            hosting_web_url: None,
 
             files: Vec::new(),
             changes_filter: ChangesFilter::All,
@@ -676,6 +757,7 @@ impl Default for ForgeAppState {
 
             open_dropdown: None,
             dropdown_anchors: HashMap::new(),
+            dropdown_menu_sizes: HashMap::new(),
             dropdown_search_edit: rune::TextEdit::default(),
             dropdown_highlight: 0,
             sync_popover_open: false,
@@ -684,6 +766,9 @@ impl Default for ForgeAppState {
             command_query_edit: rune::TextEdit::default(),
             command_palette_highlight: 0,
             context_menu: ContextMenuState::default(),
+            autocomplete_kind: None,
+            autocomplete_target: "summary",
+            autocomplete_query: String::new(),
 
             active_modal: None,
             modal_tab: 0,
@@ -699,6 +784,10 @@ impl Default for ForgeAppState {
             branch_modal_tab: BranchModalTab::All,
             branch_search_edit: rune::TextEdit::default(),
             branch_rename_target: None,
+            branch_rename_remote: false,
+            branch_delete_remote: false,
+            branch_hovered: None,
+            branch_divergence_map: HashMap::new(),
             branch_switch_target: String::new(),
             branch_switch_preview: None,
             branch_carry_conflict: false,
@@ -716,6 +805,8 @@ impl Default for ForgeAppState {
             conflict_file_path: String::new(),
             conflict_data: None,
             conflict_choices: HashMap::new(),
+            conflict_manual_mode: false,
+            conflict_manual_edit: rune::TextEdit::default(),
 
             selected_stash_ref: None,
             stash_preview_diff: Vec::new(),
@@ -727,10 +818,24 @@ impl Default for ForgeAppState {
             workspace_tab: WorkspaceModalTab::Open,
             init_object_format: "sha1".into(),
             init_gitignore: "None".into(),
+            init_auto_commit: false,
+            init_remote_url_edit: rune::TextEdit::default(),
+            init_commit_msg_edit: rune::TextEdit::default(),
+            publish_private: true,
+            publish_desc_edit: rune::TextEdit::default(),
+            active_alias_repo: None,
             repo_summaries: HashMap::new(),
             history_github_tab: HistoryGithubTab::PullRequests,
+            pr_tab: 0,
+            selected_pr_number: None,
+            pr_comments: Vec::new(),
+            pr_comment_edit: rune::TextEdit::default(),
             pull_requests: Vec::new(),
             issues: Vec::new(),
+            tag_target_sha: None,
+            rename_tag_target: String::new(),
+            reword_target_sha: String::new(),
+            squash_count: 2,
             rebase_plan: None,
             inspect_tab: InspectTab::Blame,
             inspect_file_path: String::new(),
@@ -759,6 +864,10 @@ impl Default for ForgeAppState {
             settings_email_edit: rune::TextEdit::default(),
             settings_global_name_edit: rune::TextEdit::default(),
             settings_global_email_edit: rune::TextEdit::default(),
+            auth_pat_edit: rune::TextEdit::default(),
+            auth_host_edit: rune::TextEdit::default(),
+            auth_label_edit: rune::TextEdit::default(),
+            account_health_map: HashMap::new(),
             account_manager: AccountManager::new(data_dir),
             account_overview: AccountOverview {
                 accounts: Vec::new(),
@@ -768,7 +877,9 @@ impl Default for ForgeAppState {
             },
             active_account: None,
             diagnostics: None,
+            runtime_info: None,
             update_info: None,
+            update_channel: "stable".into(),
             error_logs: Vec::new(),
 
             confirm_title: String::new(),
@@ -790,7 +901,13 @@ impl ForgeAppState {
         state.locale = prefs.locale;
         state.panel_order_reversed = prefs.panel_order_reversed;
         state.workspace_commit_above_files = prefs.workspace_commit_above_files;
+        state.workspace_divider_pct = prefs.workspace_divider_pct.clamp(0.20, 0.70);
+        state.workspace_vertical_pct = prefs.workspace_vertical_pct.clamp(0.25, 0.80);
+        state.history_detail_pct = prefs.history_detail_pct.clamp(0.20, 0.75);
+        state.history_files_w = prefs.history_files_w.clamp(140.0, 480.0);
+        state.update_channel = prefs.update_channel.clone();
         state.prefs = prefs;
+        state.runtime_info = Some(forge_core::updater::get_app_runtime_info());
         state.ai_config = state.ai_manager.get_config().ok();
         if let Some(cfg) = &state.ai_config {
             state.ai_provider_kind = cfg.provider_kind;
@@ -798,6 +915,7 @@ impl ForgeAppState {
             set_text_edit(&mut state.ai_model_edit, &cfg.model);
         }
         state.try_open_startup_repo(".");
+        state.refresh_recent_repo_summaries();
         state
     }
 
@@ -807,7 +925,19 @@ impl ForgeAppState {
         self.prefs.locale = self.locale;
         self.prefs.panel_order_reversed = self.panel_order_reversed;
         self.prefs.workspace_commit_above_files = self.workspace_commit_above_files;
+        self.prefs.workspace_divider_pct = self.workspace_divider_pct;
+        self.prefs.workspace_vertical_pct = self.workspace_vertical_pct;
+        self.prefs.history_detail_pct = self.history_detail_pct;
+        self.prefs.history_files_w = self.history_files_w;
+        self.prefs.update_channel = self.update_channel.clone();
         save_prefs(&self.prefs);
+    }
+
+    pub fn refresh_recent_repo_summaries(&mut self) {
+        if !self.prefs.recent_repos.is_empty() {
+            self.repo_summaries =
+                forge_core::git::batch_inspect_repo_summaries(&self.prefs.recent_repos);
+        }
     }
 
     pub fn set_status(&mut self, msg: impl Into<String>, is_error: bool) {
@@ -828,19 +958,22 @@ impl ForgeAppState {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|_| path.to_string());
             let clean = resolved.strip_prefix(r"\\?\").unwrap_or(&resolved).to_string();
+            self.pending_init_repo = None;
             self.repo_path = clean.clone();
             if let Some(name) = std::path::Path::new(&clean).file_name().and_then(|n| n.to_str()) {
                 self.repo_name = name.to_string();
             }
-            if !self.prefs.recent_repos.contains(&clean) {
-                self.prefs.recent_repos.insert(0, clean.clone());
-                self.prefs.recent_repos.truncate(15);
-                self.persist_prefs();
-            }
+            self.prefs.recent_repos.retain(|p| p != &clean);
+            self.prefs.recent_repos.insert(0, clean.clone());
+            self.prefs.recent_repos.truncate(15);
+            self.persist_prefs();
             self.refresh_repo();
+            self.refresh_recent_repo_summaries();
             self.set_status(format!("Opened {}", self.repo_name), false);
         } else {
             self.repo_status = None;
+            self.repo_hooks = None;
+            self.hosting_web_url = None;
             self.files.clear();
             self.branches.clear();
             self.branch_infos.clear();
@@ -907,12 +1040,27 @@ impl ForgeAppState {
                 } else {
                     "github".into()
                 };
+                self.hosting_web_url = origin
+                    .url
+                    .trim_end_matches(".git")
+                    .strip_prefix("git@github.com:")
+                    .map(|p| format!("https://github.com/{p}"))
+                    .or_else(|| {
+                        if origin.url.starts_with("http") {
+                            Some(origin.url.trim_end_matches(".git").to_string())
+                        } else {
+                            None
+                        }
+                    });
             } else {
                 self.provider = "local".into();
+                self.hosting_web_url = None;
             }
             self.remotes = remotes.iter().map(|r| r.name.clone()).collect();
             self.remote_infos = remotes;
         }
+
+        self.repo_hooks = forge_core::git::detect_git_hooks(&repo).ok();
 
         if let Ok(ab) = forge_core::git::get_ahead_behind(&repo, &self.current_branch) {
             self.ahead = ab.ahead;
@@ -1142,6 +1290,21 @@ impl ForgeAppState {
             lines.push(format!("{prefix}{}", line.content));
         }
         Some((header.content.clone(), lines))
+    }
+
+    pub fn stage_hunk_at(&mut self, h_idx: usize) {
+        self.selected_hunk = Some(h_idx);
+        self.stage_selected_hunk();
+    }
+
+    pub fn unstage_hunk_at(&mut self, h_idx: usize) {
+        self.selected_hunk = Some(h_idx);
+        self.unstage_selected_hunk();
+    }
+
+    pub fn discard_hunk_at(&mut self, h_idx: usize) {
+        self.selected_hunk = Some(h_idx);
+        self.discard_selected_hunk();
     }
 
     pub fn stage_selected_hunk(&mut self) {
@@ -1527,6 +1690,199 @@ impl ForgeAppState {
         self.submodules = forge_core::git::list_submodules(&self.repo_path).unwrap_or_default();
         self.worktrees = forge_core::git::list_worktrees(&self.repo_path).unwrap_or_default();
         self.active_modal = Some(ModalKind::WorkspaceTools);
+    }
+
+    pub fn open_open_repo_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.modal_input_1_edit, "");
+        self.active_alias_repo = None;
+        self.refresh_recent_repo_summaries();
+        self.active_modal = Some(ModalKind::OpenRepo);
+    }
+
+    pub fn open_clone_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.modal_input_1_edit, "");
+        set_text_edit(&mut self.modal_input_2_edit, "");
+        self.active_modal = Some(ModalKind::CloneRepo);
+    }
+
+    pub fn open_init_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.modal_input_1_edit, "");
+        set_text_edit(&mut self.modal_input_2_edit, "main");
+        self.init_gitignore = "None".into();
+        self.init_object_format = "sha1".into();
+        self.init_auto_commit = false;
+        set_text_edit(&mut self.init_remote_url_edit, "");
+        set_text_edit(&mut self.init_commit_msg_edit, "chore: initial commit");
+        self.active_modal = Some(ModalKind::InitRepo);
+    }
+
+    pub fn open_publish_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.modal_input_1_edit, &self.repo_name);
+        set_text_edit(&mut self.publish_desc_edit, "");
+        self.publish_private = true;
+        self.active_modal = Some(ModalKind::PublishRepo);
+    }
+
+    pub fn open_remotes_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.modal_input_1_edit, "origin");
+        set_text_edit(&mut self.modal_input_2_edit, "");
+        self.active_modal = Some(ModalKind::Remotes);
+    }
+
+    pub fn open_accounts_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        set_text_edit(&mut self.auth_host_edit, "github.com");
+        set_text_edit(&mut self.auth_pat_edit, "");
+        set_text_edit(&mut self.auth_label_edit, "");
+        self.account_overview = self.account_manager.list_overview(Some(&self.repo_path));
+        self.active_modal = Some(ModalKind::Accounts);
+    }
+
+    pub fn open_diagnostics_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.diagnostics = Some(forge_core::diagnostics::generate_report(Some(&self.repo_path)));
+        self.active_modal = Some(ModalKind::Diagnostics);
+    }
+
+    pub fn open_logs_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.active_modal = Some(ModalKind::AppLogs);
+    }
+
+    pub fn open_create_tag_modal(&mut self, target_sha: Option<&str>) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.tag_target_sha = target_sha.map(str::to_string);
+        set_text_edit(&mut self.modal_input_1_edit, "");
+        set_text_edit(
+            &mut self.modal_input_2_edit,
+            target_sha.unwrap_or("HEAD"),
+        );
+        self.active_modal = Some(ModalKind::CreateTag);
+    }
+
+    pub fn open_rename_tag_modal(&mut self, tag_name: &str) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.rename_tag_target = tag_name.to_string();
+        set_text_edit(&mut self.modal_input_1_edit, tag_name);
+        self.active_modal = Some(ModalKind::RenameTag);
+    }
+
+    pub fn open_interactive_rebase_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        if let Ok((onto, items)) = forge_core::git::get_all_rebase_commits(&self.repo_path) {
+            let entries = items
+                .into_iter()
+                .map(|it| forge_core::git::RebaseEntry {
+                    sha: it.sha,
+                    message: it.summary,
+                    action: forge_core::git::RebaseAction::Pick,
+                })
+                .collect();
+            self.rebase_plan = Some(forge_core::git::InteractiveRebasePlan::new(onto, entries));
+        }
+        self.active_modal = Some(ModalKind::InteractiveRebase);
+    }
+
+    pub fn open_reword_modal(&mut self, sha: &str, summary: &str) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.reword_target_sha = sha.to_string();
+        set_text_edit(&mut self.modal_input_1_edit, summary);
+        set_text_edit(&mut self.modal_input_2_edit, "");
+        self.active_modal = Some(ModalKind::RewordCommit);
+    }
+
+    pub fn open_squash_modal(&mut self, count: usize, initial_summary: &str) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.squash_count = count.max(2);
+        set_text_edit(&mut self.modal_input_1_edit, initial_summary);
+        set_text_edit(&mut self.modal_input_2_edit, "");
+        self.active_modal = Some(ModalKind::SquashCommits);
+    }
+
+    pub fn open_pr_modal(&mut self, tab: usize) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.pr_tab = tab;
+        self.selected_pr_number = None;
+        self.pr_comments.clear();
+        if let Some(origin) = self.remote_infos.iter().find(|r| r.name == "origin").or_else(|| self.remote_infos.first()) {
+            let hosts = self.account_manager.registered_hosts();
+            if let Some(parsed) = forge_core::git::github::parse_github_repo_with_hosts(&origin.url, &hosts) {
+                let token = self
+                    .active_account
+                    .as_ref()
+                    .and_then(|a| self.account_manager.get_token(&a.id).ok().flatten());
+                if let Ok(prs) = forge_core::git::github::list_pull_requests(&parsed.host, &parsed.owner, &parsed.repo, token.as_deref()) {
+                    self.pull_requests = prs;
+                }
+                if let Ok(iss) = forge_core::git::github::list_issues(&parsed.host, &parsed.owner, &parsed.repo, token.as_deref()) {
+                    self.issues = iss;
+                }
+            }
+        }
+        self.active_modal = Some(ModalKind::PullRequests);
+    }
+
+    pub fn update_commit_autocomplete(&mut self, text_val: &str, target: &'static str) {
+        // Detect trailing :query for emoji or #digits for issue
+        if let Some(colon_pos) = text_val.rfind(':') {
+            let after = &text_val[colon_pos + 1..];
+            if !after.contains(' ') && !after.contains('\n') && after.len() <= 20 {
+                self.autocomplete_kind = Some("emoji");
+                self.autocomplete_target = target;
+                self.autocomplete_query = after.to_ascii_lowercase();
+                self.open_dropdown = Some(DropdownId::CommitAutocomplete);
+                return;
+            }
+        }
+        if let Some(hash_pos) = text_val.rfind('#') {
+            let after = &text_val[hash_pos + 1..];
+            if !after.contains(' ') && !after.contains('\n') && after.chars().all(|c| c.is_ascii_alphanumeric()) {
+                self.autocomplete_kind = Some("issue");
+                self.autocomplete_target = target;
+                self.autocomplete_query = after.to_ascii_lowercase();
+                self.open_dropdown = Some(DropdownId::CommitAutocomplete);
+                return;
+            }
+        }
+        if self.open_dropdown == Some(DropdownId::CommitAutocomplete) {
+            self.open_dropdown = None;
+        }
+        self.autocomplete_kind = None;
+    }
+
+    pub fn sync_fork_upstream(&mut self) {
+        match forge_core::git::fetch(&self.repo_path, Some("upstream"), None) {
+            Ok(_) => {
+                let upstream_ref = format!("upstream/{}", self.current_branch);
+                match forge_core::git::merge_branch(&self.repo_path, &upstream_ref, None) {
+                    Ok(m) => {
+                        self.refresh_repo();
+                        self.set_status(m, false);
+                    }
+                    Err(e) => self.handle_git_sync_error(&e),
+                }
+            }
+            Err(e) => self.handle_git_sync_error(&e),
+        }
     }
 
     pub fn fetch_origin(&mut self) {

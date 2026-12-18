@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppPrefs {
     pub skin: Skin,
     pub theme_mode: ThemeMode,
@@ -14,10 +15,16 @@ pub struct AppPrefs {
     pub recent_branches: Vec<String>,
     pub confirm_discard: bool,
     pub confirm_force_push: bool,
+    pub desktop_notifications: bool,
     pub autofetch_seconds: u64,
     pub external_editor: String,
     pub panel_order_reversed: bool,
     pub workspace_commit_above_files: bool,
+    pub workspace_divider_pct: f32,
+    pub workspace_vertical_pct: f32,
+    pub history_detail_pct: f32,
+    pub history_files_w: f32,
+    pub update_channel: String,
 }
 
 impl Default for AppPrefs {
@@ -32,10 +39,16 @@ impl Default for AppPrefs {
             recent_branches: Vec::new(),
             confirm_discard: true,
             confirm_force_push: true,
+            desktop_notifications: true,
             autofetch_seconds: 300,
             external_editor: "system".to_string(),
             panel_order_reversed: false,
             workspace_commit_above_files: false,
+            workspace_divider_pct: 0.34,
+            workspace_vertical_pct: 0.56,
+            history_detail_pct: 0.38,
+            history_files_w: 240.0,
+            update_channel: "stable".to_string(),
         }
     }
 }

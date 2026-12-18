@@ -1,10 +1,13 @@
-use crate::components::{badge_pill, control_btn, danger_btn, primary_btn, secondary_btn};
+use crate::components::icons::Icon;
+use crate::components::{
+    badge_pill, control_btn, danger_btn, icon_btn, primary_btn, secondary_btn,
+};
 use crate::state::{c, DiffLineKind, DiffMode, ForgeAppState, InspectTab, ModalKind};
 use crate::utils::diff_file_badge_key;
 use forge_theme::ForgeTokens;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use rune::tok::type_;
-use rune::{col, el, row, text, El, ScrollSpec};
+use rune::{col, el, row, text, Cursor, El, ScrollSpec};
 
 const LARGE_DIFF_THRESHOLD: usize = 3000;
 
@@ -14,18 +17,24 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         .as_deref()
         .unwrap_or_else(|| s.i18n.t(s.locale, "diff.noFileSelected"));
 
-    let mut title_row = row()
-        .w_full()
+    let is_selected_staged = s
+        .selected_file
+        .as_deref()
+        .and_then(|p| s.files.iter().find(|f| f.path == p))
+        .is_some_and(|f| f.staged);
+
+    let mut title_left = row()
         .gap(8.0)
         .items_center()
+        .grow(1.0)
         .child(text(header_title).font(type_::TITLE).color(c(t.text)));
 
     if s.selected_file.is_some() {
-        title_row = title_row
+        title_left = title_left
             .child(text(format!("+{}", s.diff_insertions)).font(type_::BODY).color(c(t.diff_add_text)))
             .child(text(format!("-{}", s.diff_deletions)).font(type_::BODY).color(c(t.diff_del_text)));
         if let Some(badge_key) = s.selected_file.as_deref().and_then(diff_file_badge_key) {
-            title_row = title_row.child(badge_pill(
+            title_left = title_left.child(badge_pill(
                 s.i18n.t(s.locale, badge_key),
                 t.warn_bg,
                 t.warning,
@@ -34,6 +43,36 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             ));
         }
     }
+
+    let mut title_actions = row().gap(6.0).items_center();
+    if let Some(fp) = s.selected_file.clone() {
+        let fp_copy = fp.clone();
+        let fp_open = fp;
+        title_actions = title_actions
+            .child(
+                icon_btn("diff-copy-path-btn", Icon::Copy, "Copy file path", false, false, t).on_press(
+                    move |s: &mut ForgeAppState| {
+                        s.set_status(format!("Copied path: {fp_copy}"), false);
+                    },
+                ),
+            )
+            .child(
+                icon_btn("diff-open-editor-btn", Icon::Code, "Open in editor", false, false, t).on_press(
+                    move |s: &mut ForgeAppState| {
+                        let full = std::path::Path::new(&s.repo_path).join(&fp_open);
+                        let _ = crate::platform::open_external(&full.to_string_lossy());
+                    },
+                ),
+            );
+    }
+
+    let title_row = row()
+        .w_full()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .child(title_left)
+        .child(title_actions);
 
     let is_md = s
         .selected_file
@@ -106,26 +145,35 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 }),
         )
         .child(
-            secondary_btn("diff-ai-explain-btn", format!("✦ {}", s.i18n.t(s.locale, "ai.explainDiffBtn")), t)
-                .on_press(|s: &mut ForgeAppState| {
-                    s.ai_task = "explain_diff".into();
-                    s.active_modal = Some(ModalKind::AiAssistant);
-                }),
+            secondary_btn(
+                "diff-ai-explain-btn",
+                format!("✦ {}", s.i18n.t(s.locale, "ai.explainDiffBtn")),
+                t,
+            )
+            .on_press(|s: &mut ForgeAppState| {
+                s.ai_task = "explain_diff".into();
+                s.active_modal = Some(ModalKind::AiAssistant);
+            }),
         )
         .child(
-            secondary_btn("diff-gitignore-btn", "+ .gitignore", t)
-                .on_press(|s: &mut ForgeAppState| {
+            secondary_btn("diff-gitignore-btn", "+ .gitignore", t).on_press(
+                |s: &mut ForgeAppState| {
                     if let Some(fp) = s.selected_file.clone() {
                         match forge_core::git::add_to_gitignore(&s.repo_path, &fp) {
                             Ok(_) => {
                                 s.refresh_repo();
-                                let msg = s.i18n.t_with(s.locale, "app.status.addedGitignore", &[("path", &fp)]);
+                                let msg = s.i18n.t_with(
+                                    s.locale,
+                                    "app.status.addedGitignore",
+                                    &[("path", &fp)],
+                                );
                                 s.set_status(msg, false);
                             }
                             Err(e) => s.set_status(e, true),
                         }
                     }
-                }),
+                },
+            ),
         );
 
     if is_md {
@@ -136,24 +184,10 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 s.show_rendered_markdown,
                 t,
             )
-            .on_press(|s: &mut ForgeAppState| s.show_rendered_markdown = !s.show_rendered_markdown),
+            .on_press(|s: &mut ForgeAppState| {
+                s.show_rendered_markdown = !s.show_rendered_markdown
+            }),
         );
-    }
-
-    if s.selected_hunk.is_some() {
-        toolbar_row = toolbar_row
-            .child(
-                primary_btn("diff-stage-hunk-btn", s.i18n.t(s.locale, "diff.stageHunkBtn"), false, t)
-                    .on_press(|s: &mut ForgeAppState| s.stage_selected_hunk()),
-            )
-            .child(
-                secondary_btn("diff-unstage-hunk-btn", s.i18n.t(s.locale, "diff.unstageHunkBtn"), t)
-                    .on_press(|s: &mut ForgeAppState| s.unstage_selected_hunk()),
-            )
-            .child(
-                danger_btn("diff-discard-hunk-btn", s.i18n.t(s.locale, "diff.discardHunkBtn"), t)
-                    .on_press(|s: &mut ForgeAppState| s.discard_selected_hunk()),
-            );
     }
 
     let header_block = col()
@@ -171,7 +205,11 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             col()
                 .gap(6.0)
                 .items_center()
-                .child(text(s.i18n.t(s.locale, "app.emptyChanges.selectFileTitle")).font(type_::TITLE).color(c(t.text)))
+                .child(
+                    text(s.i18n.t(s.locale, "app.emptyChanges.selectFileTitle"))
+                        .font(type_::TITLE)
+                        .color(c(t.text)),
+                )
                 .child(
                     text(s.i18n.t_with(
                         s.locale,
@@ -228,6 +266,7 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(
                         col()
                             .padding(12.0)
+                            .radius(t.radius_sm)
                             .fill(c(t.diff_del_bg))
                             .border(1.0, c(t.border))
                             .child(text(s.i18n.t(s.locale, "diff.imageBefore")).font(type_::LABEL).color(c(t.diff_del_text)))
@@ -236,6 +275,7 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(
                         col()
                             .padding(12.0)
+                            .radius(t.radius_sm)
                             .fill(c(t.diff_add_bg))
                             .border(1.0, c(t.border))
                             .child(text(s.i18n.t(s.locale, "diff.imageAfter")).font(type_::LABEL).color(c(t.diff_add_text)))
@@ -258,10 +298,11 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             .map(|l| l.content.as_str())
             .collect::<Vec<_>>()
             .join("\n");
-        let mut md_col = col().gap(6.0).w_full().padding(14.0);
+        let mut md_col = col().gap(6.0).w_full().padding(16.0);
         let parser = Parser::new(&md_src);
         let mut buf = String::new();
         let mut in_heading = false;
+        let mut in_code_block = false;
         for (idx, event) in parser.enumerate() {
             match event {
                 Event::Start(Tag::Heading { .. }) => {
@@ -280,8 +321,27 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     }
                     in_heading = false;
                 }
+                Event::Start(Tag::CodeBlock(_)) => {
+                    in_code_block = true;
+                    buf.clear();
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    if !buf.is_empty() {
+                        md_col = md_col.child(
+                            el().key(format!("md-code-{idx}"))
+                                .w_full()
+                                .padding(10.0)
+                                .radius(t.radius_sm)
+                                .fill(c(t.bg_subtle))
+                                .border(1.0, c(t.border_muted))
+                                .child(text(buf.clone()).font(type_::LABEL).color(c(t.text))),
+                        );
+                        buf.clear();
+                    }
+                    in_code_block = false;
+                }
                 Event::Text(txt) | Event::Code(txt) => {
-                    if in_heading {
+                    if in_heading || in_code_block {
                         buf.push_str(&txt);
                     } else {
                         md_col = md_col.child(
@@ -303,100 +363,139 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .color(c(t.text_muted)),
         )
     } else if s.diff_mode == DiffMode::SideBySide {
-        let mut left_col = col().gap(1.0).w_full();
-        let mut right_col = col().gap(1.0).w_full();
-        for (idx, line) in s.diff_lines.iter().enumerate() {
+        let mut sbs_rows = col().gap(1.0).w_full();
+        let mut i = 0usize;
+        while i < s.diff_lines.len() {
+            let line = &s.diff_lines[i];
             match line.kind {
                 DiffLineKind::Header => {
-                    left_col = left_col.child(
-                        row()
-                            .key(format!("sbs-h-{idx}"))
-                            .w_full()
-                            .px(8.0)
-                            .py(3.0)
-                            .fill(c(t.diff_meta_bg))
-                            .child(text(line.content.clone()).font(type_::LABEL).color(c(t.diff_meta_text))),
-                    );
-                    right_col = right_col.child(
-                        row()
-                            .key(format!("sbs-hr-{idx}"))
-                            .w_full()
-                            .px(8.0)
-                            .py(3.0)
-                            .fill(c(t.diff_meta_bg))
-                            .child(text(" ").font(type_::LABEL).color(c(t.diff_meta_text))),
-                    );
-                }
-                DiffLineKind::Removed => {
-                    left_col = left_col.child(
-                        row()
-                            .key(format!("sbs-l-{idx}"))
-                            .w_full()
-                            .px(6.0)
-                            .py(2.0)
-                            .gap(6.0)
-                            .fill(c(t.diff_del_bg))
-                            .child(text(line.old_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
-                            .child(text(format!("- {}", line.content)).font(type_::BODY).color(c(t.diff_del_text))),
-                    );
-                }
-                DiffLineKind::Added => {
-                    right_col = right_col.child(
-                        row()
-                            .key(format!("sbs-r-{idx}"))
-                            .w_full()
-                            .px(6.0)
-                            .py(2.0)
-                            .gap(6.0)
-                            .fill(c(t.diff_add_bg))
-                            .child(text(line.new_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
-                            .child(text(format!("+ {}", line.content)).font(type_::BODY).color(c(t.diff_add_text))),
-                    );
+                    let h_idx = i;
+                    sbs_rows = sbs_rows.child(hunk_header_row(
+                        &format!("sbs-h-{i}"),
+                        &line.content,
+                        h_idx,
+                        is_selected_staged,
+                        s,
+                        t,
+                    ));
+                    i += 1;
                 }
                 DiffLineKind::Context => {
-                    left_col = left_col.child(
+                    let old_no = line.old_line.map(|n| format!("{n:>4}")).unwrap_or_default();
+                    let new_no = line.new_line.map(|n| format!("{n:>4}")).unwrap_or_default();
+                    sbs_rows = sbs_rows.child(
                         row()
-                            .key(format!("sbs-cl-{idx}"))
+                            .key(format!("sbs-ctx-{i}"))
                             .w_full()
-                            .px(6.0)
-                            .py(2.0)
-                            .gap(6.0)
-                            .fill(c(t.surface))
-                            .child(text(line.old_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
-                            .child(text(line.content.clone()).font(type_::BODY).color(c(t.text))),
+                            .gap(2.0)
+                            .child(
+                                row()
+                                    .grow(1.0)
+                                    .px(6.0)
+                                    .py(2.0)
+                                    .gap(6.0)
+                                    .fill(c(t.surface))
+                                    .child(text(old_no).font(type_::LABEL).color(c(t.text_muted)))
+                                    .child(text(line.content.clone()).font(type_::BODY).color(c(t.text))),
+                            )
+                            .child(
+                                row()
+                                    .grow(1.0)
+                                    .px(6.0)
+                                    .py(2.0)
+                                    .gap(6.0)
+                                    .fill(c(t.surface))
+                                    .child(text(new_no).font(type_::LABEL).color(c(t.text_muted)))
+                                    .child(text(line.content.clone()).font(type_::BODY).color(c(t.text))),
+                            ),
                     );
-                    right_col = right_col.child(
-                        row()
-                            .key(format!("sbs-cr-{idx}"))
-                            .w_full()
-                            .px(6.0)
-                            .py(2.0)
-                            .gap(6.0)
-                            .fill(c(t.surface))
-                            .child(text(line.new_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
-                            .child(text(line.content.clone()).font(type_::BODY).color(c(t.text))),
-                    );
+                    i += 1;
+                }
+                DiffLineKind::Removed | DiffLineKind::Added => {
+                    // Pair consecutive Removed + Added runs side-by-side
+                    let mut dels = Vec::new();
+                    while i < s.diff_lines.len() && s.diff_lines[i].kind == DiffLineKind::Removed {
+                        dels.push(&s.diff_lines[i]);
+                        i += 1;
+                    }
+                    let mut adds = Vec::new();
+                    while i < s.diff_lines.len() && s.diff_lines[i].kind == DiffLineKind::Added {
+                        adds.push(&s.diff_lines[i]);
+                        i += 1;
+                    }
+                    let pairs = dels.len().max(adds.len());
+                    for p_idx in 0..pairs {
+                        let left_cell = if let Some(dl) = dels.get(p_idx) {
+                            row()
+                                .grow(1.0)
+                                .px(6.0)
+                                .py(2.0)
+                                .gap(6.0)
+                                .fill(c(t.diff_del_bg))
+                                .child(text(dl.old_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
+                                .child(text(format!("- {}", dl.content)).font(type_::BODY).color(c(t.diff_del_text)))
+                        } else {
+                            row().grow(1.0).px(6.0).py(2.0).fill(c(t.bg_subtle)).child(text(" ").font(type_::BODY))
+                        };
+                        let right_cell = if let Some(al) = adds.get(p_idx) {
+                            row()
+                                .grow(1.0)
+                                .px(6.0)
+                                .py(2.0)
+                                .gap(6.0)
+                                .fill(c(t.diff_add_bg))
+                                .child(text(al.new_line.map(|n| format!("{n:>4}")).unwrap_or_default()).font(type_::LABEL).color(c(t.text_muted)))
+                                .child(text(format!("+ {}", al.content)).font(type_::BODY).color(c(t.diff_add_text)))
+                        } else {
+                            row().grow(1.0).px(6.0).py(2.0).fill(c(t.bg_subtle)).child(text(" ").font(type_::BODY))
+                        };
+                        sbs_rows = sbs_rows.child(
+                            row()
+                                .key(format!("sbs-pair-{i}-{p_idx}"))
+                                .w_full()
+                                .gap(2.0)
+                                .child(left_cell)
+                                .child(right_cell),
+                        );
+                    }
                 }
             }
         }
-        row().w_full().gap(4.0).child(left_col).child(right_col)
+        sbs_rows
     } else {
         let mut lines_col = col().gap(1.0).w_full();
         for (idx, line) in s.diff_lines.iter().enumerate() {
+            if line.kind == DiffLineKind::Header {
+                lines_col = lines_col.child(hunk_header_row(
+                    &format!("diff-line-{idx}"),
+                    &line.content,
+                    idx,
+                    is_selected_staged,
+                    s,
+                    t,
+                ));
+                continue;
+            }
             let (bg, fg) = match line.kind {
                 DiffLineKind::Added => (c(t.diff_add_bg), c(t.diff_add_text)),
                 DiffLineKind::Removed => (c(t.diff_del_bg), c(t.diff_del_text)),
-                DiffLineKind::Header => (c(t.diff_meta_bg), c(t.diff_meta_text)),
                 DiffLineKind::Context => (c(t.surface), c(t.text)),
+                DiffLineKind::Header => unreachable!(),
             };
             let prefix = match line.kind {
                 DiffLineKind::Added => "+",
                 DiffLineKind::Removed => "-",
-                DiffLineKind::Header => "@",
                 DiffLineKind::Context => " ",
+                DiffLineKind::Header => "@",
             };
-            let old_no = line.old_line.map(|n| format!("{n:>4}")).unwrap_or_else(|| "    ".into());
-            let new_no = line.new_line.map(|n| format!("{n:>4}")).unwrap_or_else(|| "    ".into());
+            let old_no = line
+                .old_line
+                .map(|n| format!("{n:>4}"))
+                .unwrap_or_else(|| "    ".into());
+            let new_no = line
+                .new_line
+                .map(|n| format!("{n:>4}"))
+                .unwrap_or_else(|| "    ".into());
 
             let mut line_row = row()
                 .key(format!("diff-line-{idx}"))
@@ -409,27 +508,20 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(text(old_no).font(type_::LABEL).color(c(t.text_muted)))
                 .child(text(new_no).font(type_::LABEL).color(c(t.text_muted)))
                 .child(text(prefix).font(type_::BODY).color(fg))
-                .child(text(line.content.clone()).font(type_::BODY).color(fg));
+                .child(text(line.content.clone()).font(type_::BODY).color(fg).grow(1.0));
 
-            if line.kind == DiffLineKind::Header {
-                let is_sel_hunk = s.selected_hunk == Some(idx);
-                if is_sel_hunk {
-                    line_row = line_row.border(1.0, c(t.accent));
-                }
-                line_row = line_row.on_press(move |s: &mut ForgeAppState| {
-                    s.selected_hunk = Some(idx);
-                    s.set_status(format!("Selected hunk #{idx}"), false);
-                });
-            } else if line.kind == DiffLineKind::Added || line.kind == DiffLineKind::Removed {
+            if line.kind == DiffLineKind::Added || line.kind == DiffLineKind::Removed {
                 line_row = line_row.child(
                     el().key(format!("diff-line-stage-{idx}"))
-                        .px(4.0)
+                        .px(5.0)
                         .py(1.0)
                         .radius(t.radius_sm)
                         .fill(c(t.surface_elevated))
+                        .hover_fill(c(t.bg_selected))
                         .border(1.0, c(t.border_muted))
+                        .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut ForgeAppState| s.stage_single_line(idx))
-                        .child(text("±").font(type_::LABEL).color(c(t.text_accent))),
+                        .child(text(if is_selected_staged { "−" } else { "+" }).font(type_::LABEL).color(c(t.text_accent))),
                 );
             }
             lines_col = lines_col.child(line_row);
@@ -452,4 +544,56 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .scroll(ScrollSpec::default())
                 .child(content_area),
         )
+}
+
+fn hunk_header_row(
+    key: &str,
+    content: &str,
+    hunk_idx: usize,
+    is_staged: bool,
+    s: &ForgeAppState,
+    t: ForgeTokens,
+) -> El {
+    let mut actions = row().gap(4.0).items_center();
+    if is_staged {
+        actions = actions.child(
+            secondary_btn(
+                format!("hunk-unstage-{hunk_idx}"),
+                s.i18n.t(s.locale, "diff.unstageHunkBtn"),
+                t,
+            )
+            .on_press(move |s: &mut ForgeAppState| s.unstage_hunk_at(hunk_idx)),
+        );
+    } else {
+        actions = actions
+            .child(
+                secondary_btn(
+                    format!("hunk-stage-{hunk_idx}"),
+                    s.i18n.t(s.locale, "diff.stageHunkBtn"),
+                    t,
+                )
+                .on_press(move |s: &mut ForgeAppState| s.stage_hunk_at(hunk_idx)),
+            )
+            .child(
+                danger_btn(
+                    format!("hunk-discard-{hunk_idx}"),
+                    s.i18n.t(s.locale, "diff.discardHunkBtn"),
+                    t,
+                )
+                .on_press(move |s: &mut ForgeAppState| s.discard_hunk_at(hunk_idx)),
+            );
+    }
+
+    row()
+        .key(key.to_string())
+        .w_full()
+        .px(8.0)
+        .py(4.0)
+        .gap(8.0)
+        .justify_between()
+        .items_center()
+        .fill(c(t.diff_meta_bg))
+        .border_sides([1.0, 0.0, 1.0, 0.0], c(t.border_muted))
+        .child(text(content.to_string()).font(type_::LABEL).color(c(t.diff_meta_text)))
+        .child(actions)
 }

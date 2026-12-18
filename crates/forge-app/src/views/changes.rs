@@ -1,13 +1,17 @@
 use crate::components::context_menu::open_file_context_menu;
 use crate::components::dropdown::dropdown_trigger;
-use crate::components::{control_btn, danger_btn, primary_btn, secondary_btn, with_shadow};
+use crate::components::icons::{icon, Icon};
+use crate::components::{
+    badge_pill, checkbox_row, control_btn, danger_btn, icon_btn, input_box, primary_btn,
+    secondary_btn, with_shadow,
+};
 use crate::state::{
     c, ChangesFilter, ConfirmAction, DropdownId, ForgeAppState, ModalKind,
 };
 use crate::utils::{set_text_edit, split_dir_and_file};
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, El, PointerPress, ScrollSpec};
+use rune::{col, el, row, text, text_input, Cursor, Drag, El, Phase, PointerPress, ScrollSpec, Tx};
 
 pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
     let staged_count = s.files.iter().filter(|f| f.staged).count();
@@ -17,8 +21,12 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
     let mut file_panel = col()
         .key("changes-files-panel")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .grow(if s.show_commit_panel {
+            s.workspace_vertical_pct.clamp(0.25, 0.80)
+        } else {
+            1.0
+        })
+        .min_h(120.0)
         .fill(c(t.bg_panel))
         .border(t.panel_border_width, c(t.border));
 
@@ -40,11 +48,17 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             let mut banner_btns = row().gap(6.0).items_center();
             if cont_kind == "bisect" {
                 banner_btns = banner_btns
-                    .child(secondary_btn("banner-bisect-open", s.i18n.t(s.locale, "changes.openBisectWizard"), t).on_press(|s: &mut ForgeAppState| s.active_modal = Some(ModalKind::BisectWizard)))
-                    .child(danger_btn("banner-bisect-abort", s.i18n.t(s.locale, "changes.abortBisect"), t).on_press(|s: &mut ForgeAppState| {
-                        let _ = forge_core::git::bisect_reset(&s.repo_path);
-                        s.refresh_repo();
-                    }));
+                    .child(
+                        secondary_btn("banner-bisect-open", s.i18n.t(s.locale, "changes.openBisectWizard"), t)
+                            .on_press(|s: &mut ForgeAppState| s.active_modal = Some(ModalKind::BisectWizard)),
+                    )
+                    .child(
+                        danger_btn("banner-bisect-abort", s.i18n.t(s.locale, "changes.abortBisect"), t)
+                            .on_press(|s: &mut ForgeAppState| {
+                                let _ = forge_core::git::bisect_reset(&s.repo_path);
+                                s.refresh_repo();
+                            }),
+                    );
             } else {
                 let kind_c = cont_kind;
                 let kind_a = cont_kind;
@@ -101,7 +115,7 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         }
     }
 
-    // File panel header: PERUBAHAN FILE (N) + bulk buttons
+    // File panel header
     let header_label = s.i18n.t_with(
         s.locale,
         "changes.headerTitle",
@@ -110,7 +124,7 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
     let file_header = row()
         .w_full()
         .px(10.0)
-        .py(8.0)
+        .py(7.0)
         .justify_between()
         .items_center()
         .border_sides([0.0, 0.0, t.panel_border_width, 0.0], c(t.border))
@@ -130,7 +144,8 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 ),
         );
 
-    // Filter tabs: All | Staged | Unstaged
+    // Filter tabs: select-all checkbox + All | Staged | Unstaged
+    let all_staged = !s.files.is_empty() && s.files.iter().all(|f| f.staged);
     let filter_tabs = row()
         .key("changes-filter-tabs")
         .w_full()
@@ -142,30 +157,28 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         .fill(c(t.surface))
         .child(
             el().key("select-all-files-cb")
-                .px(5.0)
-                .py(2.0)
+                .size(20.0, 20.0)
+                .center()
                 .radius(t.radius_sm)
-                .fill(c(t.bg_input))
-                .border(1.0, c(t.border))
+                .fill(if all_staged { c(t.accent) } else { c(t.bg_input) })
+                .hover_fill(c(t.bg_hover))
+                .border(t.control_border_width, c(t.border))
+                .cursor(Cursor::Pointer)
                 .on_press(|s: &mut ForgeAppState| {
-                    let all_staged = !s.files.is_empty() && s.files.iter().all(|f| f.staged);
-                    if all_staged {
+                    let all = !s.files.is_empty() && s.files.iter().all(|f| f.staged);
+                    if all {
                         s.unstage_all();
                     } else {
                         s.stage_all();
                     }
                 })
-                .child(
-                    text(if !s.files.is_empty() && s.files.iter().all(|f| f.staged) {
-                        "☑"
-                    } else if staged_count > 0 {
-                        "◫"
-                    } else {
-                        "☐"
-                    })
-                    .font(type_::BODY)
-                    .color(c(t.text)),
-                ),
+                .child(if all_staged {
+                    icon(Icon::Check, 12.0, t.on_accent)
+                } else if staged_count > 0 {
+                    icon(Icon::Minus, 12.0, t.text)
+                } else {
+                    el().size(12.0, 12.0)
+                }),
         )
         .child(
             control_btn(
@@ -210,6 +223,7 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
 
         let path_for_select = file.path.clone();
         let path_for_stage = file.path.clone();
+        let path_for_discard = file.path.clone();
         let path_for_ctx = file.path.clone();
         let path_for_conflict = file.path.clone();
         let staged_flag = file.staged;
@@ -228,20 +242,45 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         let mut right_controls = row().gap(4.0).items_center();
         if file.is_conflict {
             right_controls = right_controls.child(
-                secondary_btn(format!("resolve-btn-{idx}"), s.i18n.t(s.locale, "changes.resolveConflictBtn"), t)
-                    .on_press(move |s: &mut ForgeAppState| {
-                        s.open_conflict_editor(&path_for_conflict);
-                    }),
+                secondary_btn(
+                    format!("resolve-btn-{idx}"),
+                    s.i18n.t(s.locale, "changes.resolveConflictBtn"),
+                    t,
+                )
+                .on_press(move |s: &mut ForgeAppState| {
+                    s.open_conflict_editor(&path_for_conflict);
+                }),
             );
         }
-        right_controls = right_controls.child(
-            el().px(5.0)
-                .py(1.0)
-                .radius(t.radius_sm)
-                .fill(c(badge_bg))
-                .border(1.0, c(t.border_muted))
-                .child(text(file.status.clone()).font(type_::LABEL).color(c(badge_fg))),
-        );
+        right_controls = right_controls
+            .child(
+                el().key(format!("discard-file-btn-{idx}"))
+                    .size(20.0, 20.0)
+                    .center()
+                    .radius(t.radius_sm)
+                    .hover_fill(c(t.danger_bg))
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut ForgeAppState| {
+                        s.confirm_title = s.i18n.t(s.locale, "app.status.discardFileTitle").into();
+                        s.confirm_message = s.i18n.t_with(
+                            s.locale,
+                            "app.status.discardFileMsg",
+                            &[("path", &path_for_discard)],
+                        );
+                        s.confirm_target = path_for_discard.clone();
+                        s.confirm_action = ConfirmAction::DiscardFile;
+                        s.active_modal = Some(ModalKind::Confirm);
+                    })
+                    .child(icon(Icon::Undo, 11.0, t.text_muted)),
+            )
+            .child(
+                el().px(5.0)
+                    .py(1.0)
+                    .radius(t.radius_sm)
+                    .fill(c(badge_bg))
+                    .border(1.0, c(t.border_muted))
+                    .child(text(file.status.clone()).font(type_::LABEL).color(c(badge_fg))),
+            );
 
         let file_row = row()
             .key(format!("file-row-{idx}"))
@@ -253,7 +292,9 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             .justify_between()
             .radius(t.radius_sm)
             .fill(if is_selected { c(t.bg_selected) } else { c(t.surface) })
-            .border(1.0, if is_selected { c(t.border) } else { c(t.border_muted) })
+            .hover_fill(if is_selected { c(t.bg_selected) } else { c(t.bg_hover) })
+            .border(1.0, if is_selected { c(t.accent) } else { c(t.border_muted) })
+            .cursor(Cursor::Pointer)
             .on_press(move |s: &mut ForgeAppState| {
                 s.select_file(&path_for_select);
             })
@@ -262,24 +303,25 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
             })
             .child(
                 row()
-                    .gap(6.0)
+                    .gap(8.0)
                     .items_center()
                     .grow(1.0)
                     .child(
                         el().key(format!("stage-btn-{idx}"))
-                            .px(4.0)
-                            .py(1.0)
+                            .size(16.0, 16.0)
+                            .center()
                             .radius(t.radius_sm)
                             .fill(if file.staged { c(t.accent) } else { c(t.bg_input) })
                             .border(1.0, c(t.border))
+                            .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut ForgeAppState| {
                                 s.toggle_stage(&path_for_stage);
                             })
-                            .child(
-                                text(if file.staged { "✓" } else { " " })
-                                    .font(type_::LABEL)
-                                    .color(if file.staged { c(t.on_accent) } else { c(t.text) }),
-                            ),
+                            .child(if file.staged {
+                                icon(Icon::Check, 11.0, t.on_accent)
+                            } else {
+                                el().size(11.0, 11.0)
+                            }),
                     )
                     .child(
                         row()
@@ -320,14 +362,38 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(files_list),
         );
 
-    // Commit Box Panel (matching screenshot 4)
+    // Commit Box Panel
     let summary_len = s.commit_summary_edit.text.chars().count();
     let over_72 = summary_len > 72;
+
+    let mut title_meta = row().gap(6.0).items_center();
+    if let Some(hooks) = &s.repo_hooks {
+        if hooks.has_pre_commit || hooks.has_commit_msg || hooks.has_husky {
+            title_meta = title_meta.child(badge_pill(
+                if hooks.has_husky { "husky" } else { "hooks" },
+                t.accent_soft,
+                t.text_accent,
+                t.accent,
+                t,
+            ));
+        }
+    }
+    title_meta = title_meta.child(
+        text(format!("{staged_count}/{}", s.files.len()))
+            .font(type_::LABEL)
+            .color(c(t.text_muted)),
+    );
 
     let mut commit_box = with_shadow(
         col()
             .key("changes-commit-panel")
             .w_full()
+            .grow(if s.show_file_panel {
+                (1.0 - s.workspace_vertical_pct).clamp(0.20, 0.75)
+            } else {
+                1.0
+            })
+            .min_h(190.0)
             .padding(10.0)
             .gap(8.0)
             .fill(c(t.bg_panel))
@@ -341,18 +407,14 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .justify_between()
                 .items_center()
                 .child(text(s.i18n.t(s.locale, "changes.commitMessageTitle")).font(type_::TITLE).color(c(t.text)))
-                .child(text(format!("{staged_count}/{}", s.files.len())).font(type_::LABEL).color(c(t.text_muted))),
-        )
-        .child(
-            text(s.i18n.t(s.locale, "changes.commitMessageHint"))
-                .font(type_::LABEL)
-                .color(c(t.text_muted)),
+                .child(title_meta),
         )
         .child(
             row()
                 .w_full()
                 .flex_wrap()
                 .gap(4.0)
+                .items_center()
                 .child(
                     control_btn(
                         "commit-desc-toggle",
@@ -411,7 +473,7 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(dropdown_trigger(
                     "commit-emoji-dd",
                     DropdownId::EmojiPicker,
-                    "✨",
+                    ":emoji",
                     s.open_dropdown == Some(DropdownId::EmojiPicker),
                     t,
                     |s| s.toggle_dropdown(DropdownId::EmojiPicker),
@@ -433,18 +495,16 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     |s| s.toggle_dropdown(DropdownId::ConventionalType),
                 ))
                 .child(
-                    el().grow(1.0)
-                        .padding(6.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
-                        .child(
-                            text_input(&s.conventional_scope_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("conv-scope-input")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "changes.conventionalScopePlaceholder"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.conventional_scope_edit),
-                        ),
+                    input_box(
+                        text_input(&s.conventional_scope_edit, rune::TextStyle::new(12.0, 400.0))
+                            .key("conv-scope-input")
+                            .single_line()
+                            .placeholder(s.i18n.t(s.locale, "changes.conventionalScopePlaceholder"), c(t.text_muted))
+                            .on_edit(|s: &mut ForgeAppState| &mut s.conventional_scope_edit),
+                        false,
+                        t,
+                    )
+                    .grow(1.0),
                 )
                 .child(
                     control_btn("conv-breaking-btn", "!", s.conventional_breaking, t)
@@ -453,7 +513,6 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         );
     }
 
-    // Summary label + 0/72 counter + input
     commit_box = commit_box
         .child(
             row()
@@ -468,19 +527,27 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 ),
         )
         .child(
-            el().w_full()
-                .padding(7.0)
-                .radius(t.radius_sm)
-                .fill(c(t.bg_input))
-                .border(t.control_border_width, if over_72 { c(t.warning) } else { c(t.border) })
-                .child(
-                    text_input(&s.commit_summary_edit, rune::TextStyle::new(13.0, 400.0))
-                        .key("commit-summary-input")
-                        .single_line()
-                        .placeholder(s.i18n.t(s.locale, "changes.summaryPlaceholder"), c(t.text_muted))
-                        .on_edit(|s: &mut ForgeAppState| &mut s.commit_summary_edit)
-                        .on_submit(|s: &mut ForgeAppState, _tx| s.commit_staged()),
-                ),
+            input_box(
+                text_input(&s.commit_summary_edit, rune::TextStyle::new(13.0, 400.0))
+                    .key("commit-summary-input")
+                    .single_line()
+                    .placeholder(s.i18n.t(s.locale, "changes.summaryPlaceholder"), c(t.text_muted))
+                    .on_edit(|s: &mut ForgeAppState| &mut s.commit_summary_edit)
+                    .on_submit(|s: &mut ForgeAppState, _tx| s.commit_staged()),
+                over_72,
+                t,
+            )
+            .on_key_up(|s: &mut ForgeAppState, _e: &rune::KeyEvent, _tx| {
+                let txt = s.commit_summary_edit.text.clone();
+                s.update_commit_autocomplete(&txt, "summary");
+                false
+            })
+            .on_drawn_layout(|s: &mut ForgeAppState, r| {
+                s.dropdown_anchors.insert(
+                    DropdownId::CommitAutocomplete,
+                    crate::state::AnchorRect { x: r[0], y: r[1], w: r[2], h: r[3] },
+                );
+            }),
         );
 
     if s.show_description {
@@ -494,19 +561,21 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(text(s.i18n.t(s.locale, "changes.descOptionalHint")).font(type_::LABEL).color(c(t.text_muted))),
             )
             .child(
-                el().w_full()
-                    .min_h(56.0)
-                    .padding(7.0)
-                    .radius(t.radius_sm)
-                    .fill(c(t.bg_input))
-                    .border(t.control_border_width, c(t.border))
-                    .child(
-                        text_input(&s.commit_body_edit, rune::TextStyle::new(12.0, 400.0))
-                            .key("commit-body-input")
-                            .return_inserts_newline(true)
-                            .placeholder(s.i18n.t(s.locale, "changes.descPlaceholder"), c(t.text_muted))
-                            .on_edit(|s: &mut ForgeAppState| &mut s.commit_body_edit),
-                    ),
+                input_box(
+                    text_input(&s.commit_body_edit, rune::TextStyle::new(12.0, 400.0))
+                        .key("commit-body-input")
+                        .return_inserts_newline(true)
+                        .placeholder(s.i18n.t(s.locale, "changes.descPlaceholder"), c(t.text_muted))
+                        .on_edit(|s: &mut ForgeAppState| &mut s.commit_body_edit),
+                    false,
+                    t,
+                )
+                .on_key_up(|s: &mut ForgeAppState, _e: &rune::KeyEvent, _tx| {
+                    let txt = s.commit_body_edit.text.clone();
+                    s.update_commit_autocomplete(&txt, "description");
+                    false
+                })
+                .min_h(56.0),
             );
     }
 
@@ -516,32 +585,28 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .w_full()
                 .gap(6.0)
                 .child(
-                    el().grow(1.0)
-                        .padding(6.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
-                        .child(
-                            text_input(&s.co_author_name_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("coauthor-name-input")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "changes.coAuthorNamePlaceholder"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.co_author_name_edit),
-                        ),
+                    input_box(
+                        text_input(&s.co_author_name_edit, rune::TextStyle::new(12.0, 400.0))
+                            .key("coauthor-name-input")
+                            .single_line()
+                            .placeholder(s.i18n.t(s.locale, "changes.coAuthorNamePlaceholder"), c(t.text_muted))
+                            .on_edit(|s: &mut ForgeAppState| &mut s.co_author_name_edit),
+                        false,
+                        t,
+                    )
+                    .grow(1.0),
                 )
                 .child(
-                    el().grow(1.0)
-                        .padding(6.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
-                        .child(
-                            text_input(&s.co_author_email_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("coauthor-email-input")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "changes.coAuthorEmailPlaceholder"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.co_author_email_edit),
-                        ),
+                    input_box(
+                        text_input(&s.co_author_email_edit, rune::TextStyle::new(12.0, 400.0))
+                            .key("coauthor-email-input")
+                            .single_line()
+                            .placeholder(s.i18n.t(s.locale, "changes.coAuthorEmailPlaceholder"), c(t.text_muted))
+                            .on_edit(|s: &mut ForgeAppState| &mut s.co_author_email_edit),
+                        false,
+                        t,
+                    )
+                    .grow(1.0),
                 ),
         );
     }
@@ -561,21 +626,15 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .w_full()
                 .justify_between()
                 .items_center()
+                .child(checkbox_row(
+                    "amend-commit-btn",
+                    s.i18n.t(s.locale, "changes.amendLabel"),
+                    s.amend_mode,
+                    t,
+                    |s| s.amend_mode = !s.amend_mode,
+                ))
                 .child(
-                    el().key("amend-commit-btn")
-                        .px(4.0)
-                        .py(2.0)
-                        .on_press(|s: &mut ForgeAppState| s.amend_mode = !s.amend_mode)
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .items_center()
-                                .child(text(if s.amend_mode { "☑" } else { "☐" }).font(type_::BODY).color(c(t.text)))
-                                .child(text(s.i18n.t(s.locale, "changes.amendLabel")).font(type_::BODY).color(c(t.text))),
-                        ),
-                )
-                .child(
-                    secondary_btn("undo-last-commit-btn", "↶", t)
+                    icon_btn("undo-last-commit-btn", Icon::Undo, "Undo last commit", false, false, t)
                         .on_press(|s: &mut ForgeAppState| {
                             s.confirm_title = s.i18n.t(s.locale, "app.status.undoCommitTitle").into();
                             s.confirm_message = s.i18n.t(s.locale, "app.status.undoCommitMsg").into();
@@ -591,32 +650,122 @@ pub fn changes_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .on_press(|s: &mut ForgeAppState| s.commit_staged()),
         );
 
+    let group_visible = s.show_file_panel || s.show_commit_panel;
+    if !group_visible && !s.show_diff_panel {
+        return el()
+            .key("workspace-all-empty")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .child(
+                text(s.i18n.t(s.locale, "workspaceSettings.empty"))
+                    .font(type_::TITLE)
+                    .color(c(t.text_muted)),
+            );
+    }
+
+    let left_w = ((s.window_size[0] - 24.0) * s.workspace_divider_pct).clamp(280.0, 680.0);
     let mut left_col = col()
         .key("changes-left-column")
-        .w(360.0)
         .h_full()
         .min_h(0.0)
-        .gap(8.0);
-
-    if s.workspace_commit_above_files {
-        left_col = left_col.child(commit_box).child(file_panel);
+        .gap(0.0);
+    if s.show_diff_panel {
+        left_col = left_col.w(left_w);
     } else {
-        left_col = left_col.child(file_panel).child(commit_box);
+        left_col = left_col.grow(1.0);
     }
+
+    let v_resizer = el()
+        .key("workspace-vertical-divider")
+        .w_full()
+        .h(8.0)
+        .center()
+        .hover_fill(c(t.accent_soft))
+        .cursor(Cursor::ResizeRow)
+        .on_drag(|s: &mut ForgeAppState, drag: &mut Drag, _tx: &mut Tx| {
+            match drag.phase {
+                Phase::Down => {
+                    drag.data = s.workspace_vertical_pct;
+                }
+                Phase::Move => {
+                    let total_h = (s.window_size[1] - 100.0).max(240.0);
+                    let delta = drag.dy / total_h;
+                    let signed = if s.workspace_commit_above_files { -delta } else { delta };
+                    s.workspace_vertical_pct = (drag.data + signed).clamp(0.25, 0.80);
+                }
+                Phase::Up => {
+                    if !drag.cancelled() {
+                        s.persist_prefs();
+                    } else {
+                        s.workspace_vertical_pct = drag.data;
+                    }
+                }
+            }
+        })
+        .child(el().w(36.0).h(2.0).radius(t.radius_pill).fill(c(t.border_muted)));
+
+    match (s.show_file_panel, s.show_commit_panel) {
+        (true, true) => {
+            if s.workspace_commit_above_files {
+                left_col = left_col.child(commit_box).child(v_resizer).child(file_panel);
+            } else {
+                left_col = left_col.child(file_panel).child(v_resizer).child(commit_box);
+            }
+        }
+        (true, false) => left_col = left_col.child(file_panel),
+        (false, true) => left_col = left_col.child(commit_box),
+        (false, false) => {}
+    }
+
+    let h_resizer = el()
+        .key("workspace-region-divider")
+        .w(8.0)
+        .h_full()
+        .center()
+        .hover_fill(c(t.accent_soft))
+        .cursor(Cursor::ResizeColumn)
+        .on_drag(|s: &mut ForgeAppState, drag: &mut Drag, _tx: &mut Tx| {
+            match drag.phase {
+                Phase::Down => {
+                    drag.data = s.workspace_divider_pct;
+                }
+                Phase::Move => {
+                    let total_w = (s.window_size[0] - 24.0).max(400.0);
+                    let delta = drag.dx / total_w;
+                    let signed = if s.panel_order_reversed { -delta } else { delta };
+                    s.workspace_divider_pct = (drag.data + signed).clamp(0.20, 0.68);
+                }
+                Phase::Up => {
+                    if !drag.cancelled() {
+                        s.persist_prefs();
+                    } else {
+                        s.workspace_divider_pct = drag.data;
+                    }
+                }
+            }
+        })
+        .child(el().w(2.0).h(44.0).radius(t.radius_pill).fill(c(t.border_muted)));
 
     let right_panel = crate::views::diff::diff_view(s, t);
 
-    let mut workspace = row().w_full().grow(1.0).min_h(0.0).gap(8.0);
+    let mut workspace = row().w_full().grow(1.0).min_h(0.0).gap(0.0);
     if s.panel_order_reversed {
         if s.show_diff_panel {
             workspace = workspace.child(right_panel);
         }
-        if s.show_file_panel || s.show_commit_panel {
+        if group_visible && s.show_diff_panel {
+            workspace = workspace.child(h_resizer);
+        }
+        if group_visible {
             workspace = workspace.child(left_col);
         }
     } else {
-        if s.show_file_panel || s.show_commit_panel {
+        if group_visible {
             workspace = workspace.child(left_col);
+        }
+        if group_visible && s.show_diff_panel {
+            workspace = workspace.child(h_resizer);
         }
         if s.show_diff_panel {
             workspace = workspace.child(right_panel);
