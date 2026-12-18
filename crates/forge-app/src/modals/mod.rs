@@ -1,0 +1,93 @@
+pub mod ai_and_inspect;
+pub mod branch;
+pub mod conflict;
+pub mod sync;
+pub mod workspace;
+
+use crate::components::modal::modal_frame;
+use crate::state::{c, ConfirmAction, ForgeAppState, ModalKind};
+use forge_theme::ForgeTokens;
+use rune::tok::type_;
+use rune::{text, El};
+
+pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, t: ForgeTokens) -> El {
+    match kind {
+        ModalKind::Branch => branch::branch_modal(s, t),
+        ModalKind::BranchSwitchCarry => branch::branch_switch_carry_modal(s, t),
+        ModalKind::DivergentBranches => branch::divergent_branches_modal(s, t),
+        ModalKind::ProtectedBranch => branch::protected_branch_modal(s, t),
+        ModalKind::PullFirst => sync::pull_first_modal(s, t),
+        ModalKind::PullMessage => sync::pull_message_modal(s, t),
+        ModalKind::SamlAuth => sync::saml_auth_modal(s, t),
+        ModalKind::SshRemoteSwitch => sync::ssh_remote_switch_modal(s, t),
+        ModalKind::WorkflowScope => sync::workflow_scope_modal(s, t),
+        ModalKind::ConflictEditor => conflict::conflict_editor_modal(s, t),
+        ModalKind::Compare => conflict::compare_modal(s, t),
+        ModalKind::BisectWizard => conflict::bisect_wizard_modal(s, t),
+        ModalKind::Workspace => workspace::workspace_modal(s, t),
+        ModalKind::WorkspaceTools => workspace::workspace_tools_modal(s, t),
+        ModalKind::Worktree => workspace::worktree_modal(s, t),
+        ModalKind::StashPrompt => workspace::stash_prompt_modal(s, t),
+        ModalKind::LargeFile => workspace::large_file_modal(s, t),
+        ModalKind::SecretProtection => workspace::secret_protection_modal(s, t),
+        ModalKind::AiAssistant => ai_and_inspect::ai_assistant_modal(s, t),
+        ModalKind::FileInspect => ai_and_inspect::file_inspect_modal(s, t),
+        ModalKind::HistoryGithub => ai_and_inspect::history_github_modal(s, t),
+        ModalKind::Settings => ai_and_inspect::settings_modal(s, t),
+        ModalKind::Confirm => confirm_modal(s, t),
+    }
+}
+
+fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
+    let title = if s.confirm_title.is_empty() {
+        s.i18n.t(s.locale, "common.confirmContinue").to_string()
+    } else {
+        s.confirm_title.clone()
+    };
+    let msg = if s.confirm_message.is_empty() {
+        "Confirm this action?".to_string()
+    } else {
+        s.confirm_message.clone()
+    };
+
+    modal_frame(
+        "confirm",
+        title,
+        None,
+        460.0,
+        300.0,
+        text(msg).font(type_::BODY).color(c(t.text)),
+        s.modal_error.as_deref(),
+        Some(s.i18n.t(s.locale, "common.confirmContinue")),
+        Some(Box::new(|s: &mut ForgeAppState| {
+            let target = s.confirm_target.clone();
+            let res: Result<String, String> = match s.confirm_action {
+                ConfirmAction::DeleteBranch => forge_core::git::delete_branch(&s.repo_path, &target, true),
+                ConfirmAction::DiscardFile => forge_core::git::discard_changes(&s.repo_path, &target).map(|_| format!("Discarded {target}")),
+                ConfirmAction::DiscardAll => forge_core::git::discard_all_changes(&s.repo_path).map(|_| "Discarded all".into()),
+                ConfirmAction::UndoLastCommit => forge_core::git::undo_last_commit(&s.repo_path),
+                ConfirmAction::ResetSoft => forge_core::git::reset_to_commit(&s.repo_path, &target, false),
+                ConfirmAction::HardResetReflog => forge_core::git::reset_to_commit(&s.repo_path, &target, true),
+                ConfirmAction::DropStash => forge_core::git::stash_drop(&s.repo_path, Some(&target)),
+                ConfirmAction::DeleteTag => forge_core::git::delete_tag(&s.repo_path, &target),
+                ConfirmAction::RevertCommit => forge_core::git::revert_commit(&s.repo_path, &target),
+                ConfirmAction::ForcePush => {
+                    let b = s.current_branch.clone();
+                    forge_core::git::force_push(&s.repo_path, Some("origin"), Some(&b), None)
+                }
+                _ => Ok("Confirmed".into()),
+            };
+            match res {
+                Ok(m) => {
+                    s.confirm_action = ConfirmAction::None;
+                    s.active_modal = None;
+                    s.refresh_repo();
+                    s.set_status(m, false);
+                }
+                Err(e) => s.modal_error = Some(e),
+            }
+        })),
+        Some(s.i18n.t(s.locale, "common.cancel")),
+        t,
+    )
+}
