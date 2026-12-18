@@ -1,11 +1,11 @@
 use crate::components::dropdown::dropdown_trigger;
 use crate::components::modal::modal_frame;
-use crate::components::secondary_btn;
+use crate::components::{input_box, secondary_btn};
 use crate::state::{c, DropdownId, ForgeAppState};
 use crate::utils::{convert_ssh_to_https_url, set_text_edit};
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, El};
+use rune::{col, row, text, text_input, El};
 
 pub fn pull_first_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     let branch = s.current_branch.clone();
@@ -78,18 +78,16 @@ pub fn pull_message_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             |s| s.toggle_dropdown(DropdownId::PullMessageBranch),
         ))
         .child(
-            el().w_full()
-                .min_h(72.0)
-                .padding(8.0)
-                .fill(c(t.bg_input))
-                .border(t.control_border_width, c(t.border))
-                .child(
-                    text_input(&s.modal_input_2_edit, rune::TextStyle::new(13.0, 400.0))
-                        .key("modal-input-2")
-                        .return_inserts_newline(true)
-                        .placeholder(s.i18n.t(s.locale, "pullMessageModal.placeholder"), c(t.text_muted))
-                        .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_2_edit),
-                ),
+            input_box(
+                text_input(&s.modal_input_2_edit, rune::TextStyle::new(13.0, 400.0))
+                    .key("modal-input-2")
+                    .return_inserts_newline(true)
+                    .placeholder(s.i18n.t(s.locale, "pullMessageModal.placeholder"), c(t.text_muted))
+                    .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_2_edit),
+                false,
+                t,
+            )
+            .min_h(76.0),
         );
 
     modal_frame(

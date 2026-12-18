@@ -1,10 +1,12 @@
 use crate::components::dropdown::dropdown_trigger;
+use crate::components::icons::{icon, Icon};
 use crate::components::modal::modal_frame;
-use crate::components::{badge_pill, control_btn, danger_btn, primary_btn, secondary_btn};
-use crate::state::{c, parse_unified_diff, CompareTab, DiffLineKind, DropdownId, ForgeAppState};
+use crate::components::{badge_pill, control_btn, danger_btn, input_box, primary_btn, secondary_btn};
+use crate::state::{c, parse_unified_diff, ActiveView, CompareTab, DiffLineKind, DropdownId, ForgeAppState};
+use crate::utils::set_text_edit;
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, El, ScrollSpec};
+use rune::{col, el, row, text, text_input, Cursor, El, ScrollSpec};
 
 pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     let conflicted_files: Vec<String> = s
@@ -14,119 +16,211 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         .map(|f| f.path.clone())
         .collect();
 
-    let mut left_list = col().w(220.0).gap(4.0).min_h(0.0).scroll(ScrollSpec::default());
+    let mut left_list = col().w(230.0).gap(4.0).min_h(0.0).scroll(ScrollSpec::default());
     if conflicted_files.is_empty() {
         left_list = left_list.child(
-            text(s.i18n.t(s.locale, "conflict.markersClean"))
-                .font(type_::BODY)
-                .color(c(t.added)),
+            el().w_full()
+                .padding(10.0)
+                .radius(t.radius_sm)
+                .fill(c(t.diff_add_bg))
+                .child(
+                    text(s.i18n.t(s.locale, "conflict.markersClean"))
+                        .font(type_::BODY)
+                        .color(c(t.diff_add_text)),
+                ),
         );
     } else {
         for (i, cf) in conflicted_files.iter().enumerate() {
             let cf_owned = cf.clone();
             let active = s.conflict_file_path == cf_owned;
             left_list = left_list.child(
-                el().key(format!("conflict-file-{i}"))
+                row()
+                    .key(format!("conflict-file-{i}"))
                     .w_full()
-                    .padding(6.0)
+                    .padding(8.0)
+                    .gap(6.0)
+                    .items_center()
+                    .radius(t.radius_sm)
                     .fill(if active { c(t.bg_selected) } else { c(t.surface_elevated) })
+                    .hover_fill(c(t.bg_hover))
                     .border(1.0, if active { c(t.accent) } else { c(t.border_muted) })
-                    .on_press(move |s: &mut ForgeAppState| s.open_conflict_editor(&cf_owned))
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut ForgeAppState| {
+                        s.conflict_manual_mode = false;
+                        s.open_conflict_editor(&cf_owned);
+                    })
+                    .child(icon(Icon::AlertTriangle, 13.0, t.warning))
                     .child(text(cf.clone()).font(type_::BODY).color(c(t.text))),
             );
         }
     }
 
     let mut right_blocks = col().grow(1.0).gap(8.0).min_h(0.0).scroll(ScrollSpec::default());
-    if let Some(data) = &s.conflict_data {
-        for (idx, blk) in data.blocks.iter().enumerate() {
-            let choice = s.conflict_choices.get(&idx).map(|s| s.as_str()).unwrap_or("ours");
+    if s.conflict_manual_mode {
+        right_blocks = right_blocks.child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .gap(6.0)
+                .child(text("Manual Edit").font(type_::LABEL).color(c(t.text_accent)))
+                .child(
+                    input_box(
+                        text_input(&s.conflict_manual_edit, rune::TextStyle::new(12.0, 400.0))
+                            .key("conflict-manual-input")
+                            .return_inserts_newline(true)
+                            .on_edit(|s: &mut ForgeAppState| &mut s.conflict_manual_edit),
+                        false,
+                        t,
+                    )
+                    .grow(1.0),
+                ),
+        );
+    } else if let Some(data) = &s.conflict_data {
+        if data.blocks.is_empty() {
             right_blocks = right_blocks.child(
-                col()
-                    .key(format!("conflict-block-{idx}"))
+                row()
+                    .gap(8.0)
+                    .child(
+                        secondary_btn("conflict-accept-current", s.i18n.t(s.locale, "conflict.acceptAllOurs"), t)
+                            .on_press(|s: &mut ForgeAppState| {
+                                s.set_status("Accepted Current (HEAD) changes", false);
+                                s.active_modal = None;
+                            }),
+                    )
+                    .child(
+                        secondary_btn("conflict-accept-incoming", s.i18n.t(s.locale, "conflict.acceptAllTheirs"), t)
+                            .on_press(|s: &mut ForgeAppState| {
+                                s.set_status("Accepted Incoming changes", false);
+                                s.active_modal = None;
+                            }),
+                    ),
+            );
+        } else {
+            let block_count = data.blocks.len();
+            right_blocks = right_blocks.child(
+                row()
                     .w_full()
-                    .padding(8.0)
-                    .gap(6.0)
-                    .fill(c(t.surface_elevated))
-                    .border(1.0, c(t.border))
+                    .justify_between()
+                    .items_center()
                     .child(
                         row()
-                            .w_full()
-                            .justify_between()
-                            .items_center()
-                            .child(text(format!("Conflict Block #{} ({})", idx + 1, blk.ours_label)).font(type_::LABEL).color(c(t.text_accent)))
+                            .gap(6.0)
                             .child(
-                                row()
-                                    .gap(4.0)
-                                    .child(
-                                        control_btn(format!("blk-ours-{idx}"), s.i18n.t(s.locale, "conflict.acceptOurs"), choice == "ours", t)
-                                            .on_press(move |s: &mut ForgeAppState| {
-                                                s.conflict_choices.insert(idx, "ours".into());
-                                            }),
-                                    )
-                                    .child(
-                                        control_btn(format!("blk-theirs-{idx}"), s.i18n.t(s.locale, "conflict.acceptTheirs"), choice == "theirs", t)
-                                            .on_press(move |s: &mut ForgeAppState| {
-                                                s.conflict_choices.insert(idx, "theirs".into());
-                                            }),
-                                    )
-                                    .child(
-                                        control_btn(format!("blk-both-{idx}"), s.i18n.t(s.locale, "conflict.acceptBoth"), choice == "both", t)
-                                            .on_press(move |s: &mut ForgeAppState| {
-                                                s.conflict_choices.insert(idx, "both".into());
-                                            }),
-                                    ),
+                                secondary_btn("conflict-accept-all-ours", s.i18n.t(s.locale, "conflict.acceptAllOurs"), t)
+                                    .on_press(move |s: &mut ForgeAppState| {
+                                        for i in 0..block_count {
+                                            s.conflict_choices.insert(i, "ours".into());
+                                        }
+                                    }),
+                            )
+                            .child(
+                                secondary_btn("conflict-accept-all-theirs", s.i18n.t(s.locale, "conflict.acceptAllTheirs"), t)
+                                    .on_press(move |s: &mut ForgeAppState| {
+                                        for i in 0..block_count {
+                                            s.conflict_choices.insert(i, "theirs".into());
+                                        }
+                                    }),
                             ),
                     )
                     .child(
-                        row()
-                            .w_full()
-                            .gap(6.0)
-                            .child(
-                                col()
-                                    .grow(1.0)
-                                    .padding(6.0)
-                                    .fill(c(t.diff_add_bg))
-                                    .border(1.0, c(t.border_muted))
-                                    .child(text(s.i18n.t(s.locale, "conflict.oursPane")).font(type_::LABEL).color(c(t.diff_add_text)))
-                                    .child(text(blk.ours.clone()).font(type_::LABEL).color(c(t.text))),
-                            )
-                            .child(
-                                col()
-                                    .grow(1.0)
-                                    .padding(6.0)
-                                    .fill(c(t.diff_meta_bg))
-                                    .border(1.0, c(t.border_muted))
-                                    .child(text(s.i18n.t(s.locale, "conflict.theirsPane")).font(type_::LABEL).color(c(t.diff_meta_text)))
-                                    .child(text(blk.theirs.clone()).font(type_::LABEL).color(c(t.text))),
-                            ),
+                        control_btn("conflict-manual-toggle", "Manual Edit", s.conflict_manual_mode, t)
+                            .on_press(|s: &mut ForgeAppState| {
+                                if let Some(d) = &s.conflict_data {
+                                    set_text_edit(&mut s.conflict_manual_edit, &d.working_content);
+                                }
+                                s.conflict_manual_mode = !s.conflict_manual_mode;
+                            }),
                     ),
             );
+
+            for (idx, blk) in data.blocks.iter().enumerate() {
+                let choice = s.conflict_choices.get(&idx).map(|v| v.as_str()).unwrap_or("ours");
+                let ours_lines: Vec<&str> = blk.ours.lines().collect();
+                let theirs_lines: Vec<&str> = blk.theirs.lines().collect();
+
+                let mut ours_col = col()
+                    .grow(1.0)
+                    .padding(8.0)
+                    .gap(2.0)
+                    .radius(t.radius_sm)
+                    .fill(c(t.diff_add_bg))
+                    .border(if choice == "ours" || choice == "both" { 2.0 } else { 1.0 }, c(t.border_muted))
+                    .child(text(format!("{} ({})", s.i18n.t(s.locale, "conflict.oursPane"), blk.ours_label)).font(type_::LABEL).color(c(t.diff_add_text)));
+                for (li, line) in ours_lines.iter().enumerate() {
+                    let changed = theirs_lines.get(li).is_none_or(|tl| tl != line);
+                    ours_col = ours_col.child(
+                        el().w_full()
+                            .px(4.0)
+                            .fill(if changed { c(t.diff_add_bg) } else { c(t.surface) })
+                            .child(text((*line).to_string()).font(type_::LABEL).color(c(t.text))),
+                    );
+                }
+
+                let mut theirs_col = col()
+                    .grow(1.0)
+                    .padding(8.0)
+                    .gap(2.0)
+                    .radius(t.radius_sm)
+                    .fill(c(t.diff_meta_bg))
+                    .border(if choice == "theirs" || choice == "both" { 2.0 } else { 1.0 }, c(t.border_muted))
+                    .child(text(format!("{} ({})", s.i18n.t(s.locale, "conflict.theirsPane"), blk.theirs_label)).font(type_::LABEL).color(c(t.diff_meta_text)));
+                for (li, line) in theirs_lines.iter().enumerate() {
+                    let changed = ours_lines.get(li).is_none_or(|ol| ol != line);
+                    theirs_col = theirs_col.child(
+                        el().w_full()
+                            .px(4.0)
+                            .fill(if changed { c(t.diff_meta_bg) } else { c(t.surface) })
+                            .child(text((*line).to_string()).font(type_::LABEL).color(c(t.text))),
+                    );
+                }
+
+                right_blocks = right_blocks.child(
+                    col()
+                        .key(format!("conflict-block-{idx}"))
+                        .w_full()
+                        .padding(8.0)
+                        .gap(6.0)
+                        .radius(t.radius_sm)
+                        .fill(c(t.surface_elevated))
+                        .border(1.0, c(t.border))
+                        .child(
+                            row()
+                                .w_full()
+                                .justify_between()
+                                .items_center()
+                                .child(text(format!("Conflict Block #{}", idx + 1)).font(type_::LABEL).color(c(t.text_accent)))
+                                .child(
+                                    row()
+                                        .gap(4.0)
+                                        .child(
+                                            control_btn(format!("blk-ours-{idx}"), s.i18n.t(s.locale, "conflict.acceptOurs"), choice == "ours", t)
+                                                .on_press(move |s: &mut ForgeAppState| {
+                                                    s.conflict_choices.insert(idx, "ours".into());
+                                                }),
+                                        )
+                                        .child(
+                                            control_btn(format!("blk-theirs-{idx}"), s.i18n.t(s.locale, "conflict.acceptTheirs"), choice == "theirs", t)
+                                                .on_press(move |s: &mut ForgeAppState| {
+                                                    s.conflict_choices.insert(idx, "theirs".into());
+                                                }),
+                                        )
+                                        .child(
+                                            control_btn(format!("blk-both-{idx}"), s.i18n.t(s.locale, "conflict.acceptBoth"), choice == "both", t)
+                                                .on_press(move |s: &mut ForgeAppState| {
+                                                    s.conflict_choices.insert(idx, "both".into());
+                                                }),
+                                        ),
+                                ),
+                        )
+                        .child(row().w_full().gap(6.0).child(ours_col).child(theirs_col)),
+                );
+            }
         }
-    } else {
-        right_blocks = right_blocks.child(
-            row()
-                .gap(8.0)
-                .child(
-                    secondary_btn("conflict-accept-current", s.i18n.t(s.locale, "conflict.acceptAllOurs"), t)
-                        .on_press(|s: &mut ForgeAppState| {
-                            s.set_status("Accepted Current (HEAD) changes", false);
-                            s.active_modal = None;
-                        }),
-                )
-                .child(
-                    secondary_btn("conflict-accept-incoming", s.i18n.t(s.locale, "conflict.acceptAllTheirs"), t)
-                        .on_press(|s: &mut ForgeAppState| {
-                            s.set_status("Accepted Incoming changes", false);
-                            s.active_modal = None;
-                        }),
-                ),
-        );
     }
 
     let body = row()
         .w_full()
-        .h(360.0)
+        .h(380.0)
         .gap(10.0)
         .child(left_list)
         .child(right_blocks);
@@ -139,13 +233,15 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         } else {
             Some(s.conflict_file_path.clone())
         },
-        780.0,
-        580.0,
+        840.0,
+        620.0,
         body,
         s.modal_error.as_deref(),
         Some(s.i18n.t(s.locale, "conflict.saveStageBtn")),
         Some(Box::new(|s: &mut ForgeAppState| {
-            if let Some(data) = &s.conflict_data {
+            let resolved_content = if s.conflict_manual_mode {
+                s.conflict_manual_edit.text.clone()
+            } else if let Some(data) = &s.conflict_data {
                 let lines: Vec<&str> = data.working_content.lines().collect();
                 let mut out_lines: Vec<String> = Vec::new();
                 let mut cursor = 1usize;
@@ -169,19 +265,26 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     out_lines.push(lines[cursor - 1].to_string());
                     cursor += 1;
                 }
-                let resolved_content = out_lines.join("\n");
-                match forge_core::git::resolve_conflict_file(&s.repo_path, &s.conflict_file_path, &resolved_content, true) {
-                    Ok(_) => {
-                        let f = s.conflict_file_path.clone();
-                        s.active_modal = None;
-                        s.refresh_repo();
-                        let msg = s.i18n.t_with(s.locale, "conflict.savedAndStaged", &[("file", &f)]);
-                        s.set_status(msg, false);
-                    }
-                    Err(e) => s.modal_error = Some(e),
-                }
+                out_lines.join("\n")
             } else {
                 s.active_modal = None;
+                return;
+            };
+
+            match forge_core::git::resolve_conflict_file(&s.repo_path, &s.conflict_file_path, &resolved_content, true) {
+                Ok(_) => {
+                    let f = s.conflict_file_path.clone();
+                    s.conflict_manual_mode = false;
+                    s.refresh_repo();
+                    let msg = s.i18n.t_with(s.locale, "conflict.savedAndStaged", &[("file", &f)]);
+                    s.set_status(msg, false);
+                    if let Some(next_cf) = s.files.iter().find(|fc| fc.is_conflict).map(|fc| fc.path.clone()) {
+                        s.open_conflict_editor(&next_cf);
+                    } else {
+                        s.active_modal = None;
+                    }
+                }
+                Err(e) => s.modal_error = Some(e),
             }
         })),
         Some(s.i18n.t(s.locale, "common.close")),
@@ -203,10 +306,19 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             |s| s.toggle_dropdown(DropdownId::CompareBase),
         ))
         .child(
-            secondary_btn("compare-swap-btn", "⇄", t).on_press(|s: &mut ForgeAppState| {
-                std::mem::swap(&mut s.compare_base, &mut s.compare_target);
-                s.run_compare();
-            }),
+            el().key("compare-swap-btn")
+                .size(28.0, 28.0)
+                .center()
+                .radius(t.radius_sm)
+                .fill(c(t.surface_elevated))
+                .hover_fill(c(t.bg_subtle))
+                .border(t.control_border_width, c(t.border))
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut ForgeAppState| {
+                    std::mem::swap(&mut s.compare_base, &mut s.compare_target);
+                    s.run_compare();
+                })
+                .child(icon(Icon::Swap, 14.0, t.text)),
         )
         .child(dropdown_trigger(
             "compare-target-dd",
@@ -432,6 +544,17 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                         s.set_status(msg, false);
                                     }
                                     Err(e) => s.modal_error = Some(e),
+                                }
+                            }),
+                    )
+                    .child(
+                        secondary_btn("bisect-inspect-btn", s.i18n.t(s.locale, "bisect.inspectCommitBtn"), t)
+                            .on_press(|s: &mut ForgeAppState| {
+                                if let Some(sha) = s.roadmap.bisect_session.current_sha.clone() {
+                                    s.active_modal = None;
+                                    s.active_view = ActiveView::History;
+                                    set_text_edit(&mut s.history_search_edit, &sha);
+                                    s.select_commit(&sha);
                                 }
                             }),
                     )

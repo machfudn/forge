@@ -12,6 +12,14 @@ use rune::{text, El};
 
 pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, t: ForgeTokens) -> El {
     match kind {
+        ModalKind::OpenRepo => workspace::open_repo_modal(s, t),
+        ModalKind::CloneRepo => workspace::clone_repo_modal(s, t),
+        ModalKind::InitRepo => workspace::init_repo_modal(s, t),
+        ModalKind::PublishRepo => workspace::publish_repo_modal(s, t),
+        ModalKind::Remotes => workspace::remotes_modal(s, t),
+        ModalKind::Accounts => workspace::accounts_modal(s, t),
+        ModalKind::Diagnostics => workspace::diagnostics_modal(s, t),
+        ModalKind::AppLogs => workspace::app_logs_modal(s, t),
         ModalKind::Branch => branch::branch_modal(s, t),
         ModalKind::BranchSwitchCarry => branch::branch_switch_carry_modal(s, t),
         ModalKind::DivergentBranches => branch::divergent_branches_modal(s, t),
@@ -24,15 +32,19 @@ pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, t: ForgeTokens) -> El {
         ModalKind::ConflictEditor => conflict::conflict_editor_modal(s, t),
         ModalKind::Compare => conflict::compare_modal(s, t),
         ModalKind::BisectWizard => conflict::bisect_wizard_modal(s, t),
-        ModalKind::Workspace => workspace::workspace_modal(s, t),
         ModalKind::WorkspaceTools => workspace::workspace_tools_modal(s, t),
         ModalKind::Worktree => workspace::worktree_modal(s, t),
         ModalKind::StashPrompt => workspace::stash_prompt_modal(s, t),
         ModalKind::LargeFile => workspace::large_file_modal(s, t),
         ModalKind::SecretProtection => workspace::secret_protection_modal(s, t),
+        ModalKind::CreateTag => ai_and_inspect::create_tag_modal(s, t),
+        ModalKind::RenameTag => ai_and_inspect::rename_tag_modal(s, t),
+        ModalKind::SquashCommits => ai_and_inspect::squash_commits_modal(s, t),
+        ModalKind::InteractiveRebase => ai_and_inspect::interactive_rebase_modal(s, t),
+        ModalKind::RewordCommit => ai_and_inspect::reword_commit_modal(s, t),
+        ModalKind::PullRequests => ai_and_inspect::pull_requests_modal(s, t),
         ModalKind::AiAssistant => ai_and_inspect::ai_assistant_modal(s, t),
         ModalKind::FileInspect => ai_and_inspect::file_inspect_modal(s, t),
-        ModalKind::HistoryGithub => ai_and_inspect::history_github_modal(s, t),
         ModalKind::Settings => ai_and_inspect::settings_modal(s, t),
         ModalKind::Confirm => confirm_modal(s, t),
     }
@@ -63,14 +75,27 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             let target = s.confirm_target.clone();
             let res: Result<String, String> = match s.confirm_action {
                 ConfirmAction::DeleteBranch => forge_core::git::delete_branch(&s.repo_path, &target, true),
-                ConfirmAction::DiscardFile => forge_core::git::discard_changes(&s.repo_path, &target).map(|_| format!("Discarded {target}")),
-                ConfirmAction::DiscardAll => forge_core::git::discard_all_changes(&s.repo_path).map(|_| "Discarded all".into()),
+                ConfirmAction::DeleteRemoteBranch => {
+                    forge_core::git::delete_branch(&s.repo_path, &target, true)
+                }
+                ConfirmAction::DiscardFile => forge_core::git::discard_changes(&s.repo_path, &target)
+                    .map(|_| format!("Discarded {target}")),
+                ConfirmAction::DiscardAll => forge_core::git::discard_all_changes(&s.repo_path)
+                    .map(|_| "Discarded all".into()),
                 ConfirmAction::UndoLastCommit => forge_core::git::undo_last_commit(&s.repo_path),
-                ConfirmAction::ResetSoft => forge_core::git::reset_to_commit(&s.repo_path, &target, false),
-                ConfirmAction::HardResetReflog => forge_core::git::reset_to_commit(&s.repo_path, &target, true),
-                ConfirmAction::DropStash => forge_core::git::stash_drop(&s.repo_path, Some(&target)),
+                ConfirmAction::ResetSoft => {
+                    forge_core::git::reset_to_commit(&s.repo_path, &target, false)
+                }
+                ConfirmAction::HardResetReflog => {
+                    forge_core::git::reset_to_commit(&s.repo_path, &target, true)
+                }
+                ConfirmAction::DropStash => {
+                    forge_core::git::stash_drop(&s.repo_path, Some(&target))
+                }
                 ConfirmAction::DeleteTag => forge_core::git::delete_tag(&s.repo_path, &target),
-                ConfirmAction::RevertCommit => forge_core::git::revert_commit(&s.repo_path, &target),
+                ConfirmAction::RevertCommit => {
+                    forge_core::git::revert_commit(&s.repo_path, &target)
+                }
                 ConfirmAction::ForcePush => {
                     let b = s.current_branch.clone();
                     forge_core::git::force_push(&s.repo_path, Some("origin"), Some(&b), None)
