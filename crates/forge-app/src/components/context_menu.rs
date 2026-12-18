@@ -3,10 +3,9 @@ use crate::state::{
     c, ConfirmAction, ContextMenuItem, ContextMenuState, ContextTarget, ForgeAppState, InspectTab,
     ModalKind,
 };
-use crate::utils::set_text_edit;
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, El};
+use rune::{col, el, row, text, Cursor, El};
 
 pub fn open_file_context_menu(s: &mut ForgeAppState, path: &str, staged: bool, is_conflict: bool, x: f32, y: f32) {
     let mut items = Vec::new();
@@ -78,6 +77,91 @@ pub fn open_file_context_menu(s: &mut ForgeAppState, path: &str, staged: bool, i
     };
 }
 
+pub fn open_repo_header_context_menu(s: &mut ForgeAppState, x: f32, y: f32) {
+    let items = vec![
+        ContextMenuItem::Action {
+            id: "repo_open".into(),
+            label: s.i18n.t(s.locale, "app.menu.openRepo").into(),
+            shortcut: Some("Ctrl+O".into()),
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "repo_remotes".into(),
+            label: s.i18n.t(s.locale, "app.menu.manageRemotes").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Separator,
+        ContextMenuItem::Action {
+            id: "repo_reveal".into(),
+            label: s.i18n.t(s.locale, "app.openInFileManager").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "repo_refresh".into(),
+            label: s.i18n.t(s.locale, "app.refreshRepo").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+    ];
+    s.context_menu = ContextMenuState {
+        open: true,
+        target_label: s.repo_name.clone(),
+        target: ContextTarget::Repo,
+        x,
+        y,
+        items,
+    };
+}
+
+pub fn open_branch_header_context_menu(s: &mut ForgeAppState, x: f32, y: f32) {
+    let branch = s.current_branch.clone();
+    let items = vec![
+        ContextMenuItem::Action {
+            id: "branch_open".into(),
+            label: s.i18n.t(s.locale, "branchModal.title").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "branch_rename".into(),
+            label: s.i18n.t(s.locale, "branchModal.renameBtn").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "branch_compare".into(),
+            label: s.i18n.t(s.locale, "branchModal.compareBtn").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Separator,
+        ContextMenuItem::Action {
+            id: "branch_push".into(),
+            label: s.i18n.t(s.locale, "app.push").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+    ];
+    s.context_menu = ContextMenuState {
+        open: true,
+        target_label: branch.clone(),
+        target: ContextTarget::Branch(branch),
+        x,
+        y,
+        items,
+    };
+}
+
 pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &str, is_pushed: bool, x: f32, y: f32) {
     let items = vec![
         ContextMenuItem::Action {
@@ -86,6 +170,20 @@ pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &st
             shortcut: None,
             danger: false,
             disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "commit_reword".into(),
+            label: s.i18n.t(s.locale, "hgModal.titleReword").into(),
+            shortcut: None,
+            danger: false,
+            disabled: is_pushed,
+        },
+        ContextMenuItem::Action {
+            id: "commit_squash".into(),
+            label: s.i18n.t(s.locale, "hgModal.titleSquash").into(),
+            shortcut: None,
+            danger: false,
+            disabled: is_pushed,
         },
         ContextMenuItem::Action {
             id: "commit_revert".into(),
@@ -116,13 +214,20 @@ pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &st
             danger: false,
             disabled: false,
         },
+        ContextMenuItem::Action {
+            id: "commit_ai_explain".into(),
+            label: format!("✦ {}", s.i18n.t(s.locale, "ai.explainCommitBtn")),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
         ContextMenuItem::Separator,
         ContextMenuItem::Action {
             id: "commit_copy_sha".into(),
             label: format!("{} ({short_sha})", s.i18n.t(s.locale, "ctx.history.copySha")),
             shortcut: None,
             danger: false,
-            disabled: is_pushed && false,
+            disabled: false,
         },
     ];
     s.context_menu = ContextMenuState {
@@ -201,10 +306,41 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
             s.active_modal = Some(ModalKind::Confirm);
         }
         (ContextTarget::Commit(sha), "commit_create_tag") => {
-            s.history_github_tab = crate::state::HistoryGithubTab::CreateTag;
-            s.modal_input_2 = sha.clone();
-            set_text_edit(&mut s.modal_input_2_edit, &sha);
-            s.active_modal = Some(ModalKind::HistoryGithub);
+            s.open_create_tag_modal(Some(&sha));
+        }
+        (ContextTarget::Commit(sha), "commit_reword") => {
+            let sum = s
+                .commits
+                .iter()
+                .find(|c| c.info.sha == sha)
+                .map(|c| c.info.summary.clone())
+                .unwrap_or_default();
+            s.open_reword_modal(&sha, &sum);
+        }
+        (ContextTarget::Commit(sha), "commit_squash") => {
+            let idx = s
+                .commits
+                .iter()
+                .position(|c| c.info.sha == sha)
+                .unwrap_or(1);
+            let sum = s
+                .commits
+                .get(idx)
+                .map(|c| c.info.summary.clone())
+                .unwrap_or_default();
+            s.open_squash_modal(idx + 1, &sum);
+        }
+        (ContextTarget::Commit(sha), "commit_ai_explain") => {
+            s.ai_task = "explain_commit".into();
+            s.ai_response.clear();
+            let msg = s
+                .commits
+                .iter()
+                .find(|c| c.info.sha == sha)
+                .map(|c| format!("Explain commit {}: {}", c.info.short_sha, c.info.summary))
+                .unwrap_or(sha);
+            crate::utils::set_text_edit(&mut s.modal_input_1_edit, &msg);
+            s.active_modal = Some(ModalKind::AiAssistant);
         }
         (ContextTarget::Commit(sha), "commit_compare_head") => {
             s.open_compare_modal(Some(&sha), Some("HEAD"));
@@ -212,6 +348,32 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
         (ContextTarget::Commit(sha), "commit_copy_sha") => {
             let msg = s.i18n.t_with(s.locale, "ctx.status.copiedSha", &[("sha", &sha)]);
             s.set_status(msg, false);
+        }
+        (ContextTarget::Repo, "repo_open") => {
+            s.open_open_repo_modal();
+        }
+        (ContextTarget::Repo, "repo_remotes") => {
+            s.open_remotes_modal();
+        }
+        (ContextTarget::Repo, "repo_reveal") => {
+            let _ = crate::platform::open_external(&s.repo_path);
+        }
+        (ContextTarget::Repo, "repo_refresh") => {
+            s.refresh_repo();
+        }
+        (ContextTarget::Branch(_), "branch_open") => {
+            s.active_modal = Some(ModalKind::Branch);
+        }
+        (ContextTarget::Branch(b), "branch_rename") => {
+            s.branch_rename_target = Some(b.clone());
+            crate::utils::set_text_edit(&mut s.modal_input_2_edit, &b);
+            s.active_modal = Some(ModalKind::Branch);
+        }
+        (ContextTarget::Branch(b), "branch_compare") => {
+            s.open_compare_modal(Some(&b), Some("HEAD"));
+        }
+        (ContextTarget::Branch(_), "branch_push") => {
+            s.push_origin();
         }
         _ => {}
     }
@@ -270,8 +432,13 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .py(6.0)
                     .radius(t.radius_sm)
                     .fill(c(t.surface_elevated));
-                if !disabled {
-                    btn = btn.on_press(move |s: &mut ForgeAppState| execute_context_action(s, &id_owned));
+                if *disabled {
+                    btn = btn.disabled(true).opacity(0.45).cursor(Cursor::NotAllowed);
+                } else {
+                    btn = btn
+                        .hover_fill(if *danger { c(t.danger_bg) } else { c(t.bg_hover) })
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut ForgeAppState| execute_context_action(s, &id_owned));
                 }
                 list = list.child(btn.child(r));
             }

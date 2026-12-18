@@ -1,4 +1,5 @@
-use crate::components::{dropdown::dropdown_trigger, primary_btn, secondary_btn, with_shadow};
+use crate::components::icons::{icon, Icon};
+use crate::components::{dropdown::dropdown_trigger, icon_btn, primary_btn, secondary_btn, with_shadow};
 use crate::state::{c, DropdownId, ForgeAppState};
 use crate::utils::set_text_edit;
 use forge_theme::ForgeTokens;
@@ -88,6 +89,7 @@ pub fn terminal_drawer(s: &ForgeAppState, t: ForgeTokens) -> El {
             row()
                 .gap(8.0)
                 .items_center()
+                .child(icon(Icon::Terminal, 14.0, t.text_accent))
                 .child(text(s.i18n.t(s.locale, "terminal.title")).font(type_::TITLE).color(c(t.text)))
                 .child(dropdown_trigger(
                     "term-shell-dd",
@@ -111,15 +113,18 @@ pub fn terminal_drawer(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .on_press(|s: &mut ForgeAppState| s.terminal_lines.clear()),
                 )
                 .child(
-                    secondary_btn(
+                    icon_btn(
                         "term-max-btn",
-                        if s.terminal_maximized { "▾" } else { "▴" },
+                        if s.terminal_maximized { Icon::ChevronDown } else { Icon::ChevronUp },
+                        "Toggle terminal height",
+                        s.terminal_maximized,
+                        false,
                         t,
                     )
                     .on_press(|s: &mut ForgeAppState| s.terminal_maximized = !s.terminal_maximized),
                 )
                 .child(
-                    secondary_btn("close-terminal-drawer", "×", t)
+                    icon_btn("close-terminal-drawer", Icon::Close, "Close terminal", false, false, t)
                         .on_press(|s: &mut ForgeAppState| s.terminal_open = false),
                 ),
         );

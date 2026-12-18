@@ -1,4 +1,5 @@
-use crate::components::{primary_btn, secondary_btn, with_shadow};
+use crate::components::icons::Icon;
+use crate::components::{icon_btn, primary_btn, secondary_btn, with_shadow};
 use crate::state::{c, ForgeAppState};
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
@@ -26,19 +27,15 @@ pub fn modal_frame(
             .w_full()
             .justify_between()
             .items_center()
+            .gap(10.0)
             .child(text(title_str).font(type_::TITLE).color(c(t.text)))
             .child(
-                el().key("modal-close-btn")
-                    .px(8.0)
-                    .py(4.0)
-                    .radius(t.radius_sm)
-                    .fill(c(t.surface_elevated))
-                    .border(t.control_border_width, c(t.border))
-                    .on_press(|s: &mut ForgeAppState| {
+                icon_btn("modal-close-btn", Icon::Close, "Close modal", false, false, t).on_press(
+                    |s: &mut ForgeAppState| {
                         s.active_modal = None;
                         s.modal_error = None;
-                    })
-                    .child(text("×").font(type_::TITLE).color(c(t.text))),
+                    },
+                ),
             ),
     );
     if let Some(sub) = subtitle {
@@ -58,13 +55,15 @@ pub fn modal_frame(
     }
     if let (Some(prim), Some(cb)) = (primary_label, on_primary) {
         footer_row = footer_row.child(
-            primary_btn("modal-primary-btn", prim, false, t).on_press(move |s: &mut ForgeAppState| {
-                cb(s);
-            }),
+            primary_btn("modal-primary-btn", prim, false, t).on_press(
+                move |s: &mut ForgeAppState| {
+                    cb(s);
+                },
+            ),
         );
     }
 
-    let dialog = with_shadow(
+    let mut dialog = with_shadow(
         col()
             .key("modal-dialog")
             .w(width)
@@ -87,12 +86,11 @@ pub fn modal_frame(
         .child(
             col()
                 .w_full()
-                .max_h((max_height - 130.0).max(160.0))
+                .max_h((max_height - 135.0).max(160.0))
                 .scroll(ScrollSpec::default())
                 .gap(10.0)
                 .child(body),
         );
-    let mut dialog = dialog;
 
     if let Some(err) = error {
         if !err.is_empty() {
@@ -108,12 +106,14 @@ pub fn modal_frame(
         }
     }
 
-    dialog = dialog.child(
-        el().w_full()
-            .pt(10.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], c(t.border_muted))
-            .child(footer_row),
-    );
+    if secondary_label.is_some() || primary_label.is_some() {
+        dialog = dialog.child(
+            el().w_full()
+                .pt(10.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], c(t.border_muted))
+                .child(footer_row),
+        );
+    }
 
     el().key(format!("{key_str}-overlay"))
         .absolute(0.0, 0.0)

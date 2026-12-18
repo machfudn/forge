@@ -1,10 +1,9 @@
+use crate::components::icons::{icon, Icon};
 use crate::components::{badge_pill, with_shadow};
-use crate::state::{
-    c, ActiveView, ForgeAppState, ModalKind, SettingsTab, ToolsModalTab, WorkspaceModalTab,
-};
+use crate::state::{c, ActiveView, ForgeAppState, ModalKind, SettingsTab, ToolsModalTab};
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, El, ScrollSpec};
+use rune::{col, el, row, text, text_input, Cursor, El, ScrollSpec};
 
 struct PaletteEntry {
     id: &'static str,
@@ -55,10 +54,7 @@ fn run_palette_action(s: &mut ForgeAppState, action: &str) {
         "bisect" => s.active_modal = Some(ModalKind::BisectWizard),
         "worktree" => s.active_modal = Some(ModalKind::Worktree),
         "tools" => s.open_tools_modal(ToolsModalTab::Reflog),
-        "open_repo" => {
-            s.workspace_tab = WorkspaceModalTab::Open;
-            s.active_modal = Some(ModalKind::Workspace);
-        }
+        "open_repo" => s.open_open_repo_modal(),
         "ai" => s.active_modal = Some(ModalKind::AiAssistant),
         "settings" => s.open_settings_modal(SettingsTab::Git),
         "skin" => {
@@ -129,7 +125,9 @@ pub fn command_palette_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .py(8.0)
                     .radius(t.radius_sm)
                     .fill(if highlighted { c(t.bg_selected) } else { c(t.surface_elevated) })
+                    .hover_fill(c(t.bg_hover))
                     .border(1.0, if highlighted { c(t.accent) } else { c(t.border_muted) })
+                    .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut ForgeAppState| run_palette_action(s, &action_owned))
                     .child(r),
             );
@@ -154,14 +152,22 @@ pub fn command_palette_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .w_full()
                 .justify_between()
                 .items_center()
-                .child(text(s.i18n.t(s.locale, "palette.title")).font(type_::TITLE).color(c(t.text)))
+                .child(
+                    row()
+                        .gap(8.0)
+                        .items_center()
+                        .child(icon(Icon::Search, 14.0, t.text_accent))
+                        .child(text(s.i18n.t(s.locale, "palette.title")).font(type_::TITLE).color(c(t.text))),
+                )
                 .child(
                     el().key("close-command-palette")
                         .px(8.0)
                         .py(4.0)
                         .radius(t.radius_sm)
                         .fill(c(t.surface_elevated))
+                        .hover_fill(c(t.bg_subtle))
                         .border(t.control_border_width, c(t.border))
+                        .cursor(Cursor::Pointer)
                         .on_press(|s: &mut ForgeAppState| s.command_palette_open = false)
                         .child(text("Esc").font(type_::LABEL).color(c(t.text))),
                 ),

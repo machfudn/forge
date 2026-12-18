@@ -1,9 +1,10 @@
+use crate::components::icons::{icon, Icon};
 use crate::components::{secondary_btn, with_shadow};
 use crate::state::{c, ForgeAppState, ModalKind};
 use forge_i18n::errors::{localize_git_error, GitErrorKind};
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, El};
+use rune::{col, el, row, text, Cursor, El};
 
 pub fn toast_banner(s: &ForgeAppState, t: ForgeTokens) -> El {
     let parsed = localize_git_error(&s.status_message, s.locale);
@@ -30,16 +31,18 @@ pub fn toast_banner(s: &ForgeAppState, t: ForgeTokens) -> El {
     }
     actions = actions.child(
         el().key("toast-dismiss")
-            .px(6.0)
-            .py(3.0)
+            .size(24.0, 24.0)
+            .center()
             .radius(t.radius_sm)
             .fill(c(t.surface))
+            .hover_fill(c(t.bg_subtle))
             .border(1.0, c(t.border))
+            .cursor(Cursor::Pointer)
             .on_press(|s: &mut ForgeAppState| {
                 s.status_message.clear();
                 s.status_is_error = false;
             })
-            .child(text("×").font(type_::BODY).color(c(t.text))),
+            .child(icon(Icon::Close, 12.0, t.text)),
     );
 
     with_shadow(
