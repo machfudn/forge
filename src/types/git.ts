@@ -122,6 +122,8 @@ export interface BranchSwitchOutcome {
   carried_commits: number;
   stash_ref: string | null;
   warnings: string[];
+  has_conflicts?: boolean;
+  conflicted_files?: string[];
 }
 
 export interface SwitchBranchOptions {

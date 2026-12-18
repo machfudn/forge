@@ -275,6 +275,18 @@ export async function switchBranchWithCarry(
   });
 }
 
+export async function rollbackBranchSwitch(
+  repo: string,
+  sourceBranch: string,
+  stashRef?: string | null
+): Promise<void> {
+  return invoke("rollback_branch_switch", {
+    repo,
+    sourceBranch,
+    stashRef: stashRef ?? null,
+  });
+}
+
 export async function createBranch(repo: string, branchName: string): Promise<void> {
   return invoke("create_branch", { repo, branchName });
 }

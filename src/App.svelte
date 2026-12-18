@@ -221,12 +221,14 @@
     repo: string;
     target: string;
     preview: BranchSwitchPreview | null;
+    conflictOutcome?: BranchSwitchOutcome | null;
     resolve?: (outcome: BranchSwitchOutcome | null) => void;
   }>({
     open: false,
     repo: "",
     target: "",
     preview: null,
+    conflictOutcome: null,
   });
   let pullFirstModalState = $state<{
     open: boolean;
@@ -3153,7 +3155,7 @@
       }
     }
     return new Promise<BranchSwitchOutcome | null>((resolve) => {
-      branchCarryState = { open: true, repo, target: name, preview, resolve };
+      branchCarryState = { open: true, repo, target: name, preview, conflictOutcome: null, resolve };
     });
   }
 
@@ -3161,6 +3163,11 @@
     const { repo, target, resolve } = branchCarryState;
     // Failure throws: modal catches it, shows the error, and stays open.
     const outcome = await gitService.switchBranchWithCarry(repo, target, mode);
+    if (outcome.has_conflicts) {
+      branchCarryState = { ...branchCarryState, conflictOutcome: outcome };
+      await loadRepo(repo);
+      return;
+    }
     branchCarryState.open = false;
     await finishBranchSwitch(repo, outcome);
     openFirstConflictInEditor();
@@ -3190,7 +3197,27 @@
 
   function handleBranchCarryClose() {
     const resolve = branchCarryState.resolve;
-    branchCarryState = { ...branchCarryState, open: false, resolve: undefined };
+    branchCarryState = { ...branchCarryState, open: false, conflictOutcome: null, resolve: undefined };
+    resolve?.(null);
+  }
+
+  async function handleBranchCarryResolveConflicts() {
+    const { repo, conflictOutcome, resolve } = branchCarryState;
+    branchCarryState = { ...branchCarryState, open: false, conflictOutcome: null, resolve: undefined };
+    if (conflictOutcome) {
+      await finishBranchSwitch(repo, conflictOutcome);
+      openFirstConflictInEditor();
+      setStatus(conflictOutcome.warnings.join(" ") || t("branchSwitch.switched", { name: conflictOutcome.target_branch }), true);
+    }
+    resolve?.(conflictOutcome ?? null);
+  }
+
+  async function handleBranchCarryRollback(sourceBranch: string, stashRef: string | null) {
+    const { repo, resolve } = branchCarryState;
+    await gitService.rollbackBranchSwitch(repo, sourceBranch, stashRef);
+    branchCarryState = { ...branchCarryState, open: false, conflictOutcome: null, resolve: undefined };
+    await loadRepo(repo);
+    setStatus(t("branchSwitch.rolledBack", { source: sourceBranch }));
     resolve?.(null);
   }
 
@@ -5134,8 +5161,11 @@
   open={branchCarryState.open}
   repo={branchCarryState.repo}
   preview={branchCarryState.preview}
+  conflictOutcome={branchCarryState.conflictOutcome ?? null}
   onClose={handleBranchCarryClose}
   onCarry={handleBranchCarry}
+  onResolveConflicts={handleBranchCarryResolveConflicts}
+  onRollback={handleBranchCarryRollback}
   onOpenWorktree={handleCarryOpenWorktree}
 />
 
