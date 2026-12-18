@@ -40,6 +40,7 @@ pub fn run() {
             commands::switch_branch,
             commands::preview_branch_switch,
             commands::switch_branch_with_carry,
+            commands::rollback_branch_switch,
             commands::get_portable_local_commits,
             commands::create_branch,
             commands::delete_branch,

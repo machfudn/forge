@@ -245,6 +245,15 @@ pub async fn switch_branch_with_carry(
 }
 
 #[tauri::command]
+pub async fn rollback_branch_switch(
+    repo: String,
+    source_branch: String,
+    stash_ref: Option<String>,
+) -> Result<(), String> {
+    run_blocking(move || git::rollback_branch_switch(&repo, &source_branch, stash_ref.as_deref())).await
+}
+
+#[tauri::command]
 pub async fn create_branch(repo: String, branch_name: String) -> Result<(), String> {
     run_blocking(move || git::create_branch(&repo, &branch_name)).await
 }

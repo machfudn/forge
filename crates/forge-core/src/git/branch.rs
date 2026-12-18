@@ -276,6 +276,8 @@ pub struct BranchSwitchOutcome {
     pub carried_commits: usize,
     pub stash_ref: Option<String>,
     pub warnings: Vec<String>,
+    pub has_conflicts: bool,
+    pub conflicted_files: Vec<String>,
 }
 
 fn range_local_commits(
@@ -496,6 +498,8 @@ pub fn switch_branch_with_carry(
             carried_commits: 0,
             stash_ref: None,
             warnings: Vec::new(),
+            has_conflicts: false,
+            conflicted_files: Vec::new(),
         });
     }
     let preview = preview_branch_switch(repo, &target)?;
@@ -545,6 +549,39 @@ pub fn switch_branch_with_carry(
                     warnings.push(format!("Commit {} sudah ada / kosong, dilewati", commit.short_sha));
                 }
                 Err(e) => {
+                    let post_status = inspect(repo).ok();
+                    let conflicted_files: Vec<String> = post_status
+                        .as_ref()
+                        .map(|s| {
+                            s.files
+                                .iter()
+                                .filter(|f| f.is_conflict)
+                                .map(|f| f.path.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let has_conflicts = post_status.as_ref().map(|s| s.has_conflicts).unwrap_or(false)
+                        || !conflicted_files.is_empty();
+                    if has_conflicts {
+                        warnings.push(format!(
+                            "Cherry-pick {} menimbulkan konflik.",
+                            commit.short_sha
+                        ));
+                        let stash_ref = if stash_created {
+                            Some("stash@{0}".to_string())
+                        } else {
+                            None
+                        };
+                        return Ok(BranchSwitchOutcome {
+                            target_branch: resolved,
+                            carried_files: false,
+                            carried_commits,
+                            stash_ref,
+                            warnings,
+                            has_conflicts: true,
+                            conflicted_files,
+                        });
+                    }
                     return Err(format!("Berhasil pindah ke {resolved}, tetapi cherry-pick {} gagal: {e}. Selesaikan konflik lalu Continue, atau Abort dari panel operasi. Perubahan file tetap di stash@{{0}}.", commit.short_sha))
                 }
             }
@@ -568,13 +605,52 @@ pub fn switch_branch_with_carry(
     } else if stash_created {
         stash_ref = Some("stash@{0}".to_string());
     }
+    let post_status = inspect(repo).ok();
+    let conflicted_files: Vec<String> = post_status
+        .as_ref()
+        .map(|s| {
+            s.files
+                .iter()
+                .filter(|f| f.is_conflict)
+                .map(|f| f.path.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let has_conflicts = post_status.as_ref().map(|s| s.has_conflicts).unwrap_or(false)
+        || !conflicted_files.is_empty();
     Ok(BranchSwitchOutcome {
         target_branch: resolved,
         carried_files,
         carried_commits,
         stash_ref,
         warnings,
+        has_conflicts,
+        conflicted_files,
     })
+}
+
+pub fn rollback_branch_switch(
+    repo: &str,
+    source_branch: &str,
+    stash_ref: Option<&str>,
+) -> Result<(), String> {
+    let status = inspect(repo)?;
+    if status.in_cherry_pick {
+        let _ = cli::run(repo, &["cherry-pick", "--abort"]);
+    } else if status.in_merge {
+        let _ = cli::run(repo, &["merge", "--abort"]);
+    }
+    let after_abort = inspect(repo)?;
+    if after_abort.has_conflicts {
+        cli::run(repo, &["reset", "--hard", "HEAD"])?;
+    }
+    checkout_branch_internal(repo, source_branch)?;
+    if let Some(ref_name) = stash_ref {
+        if stash_apply(repo, Some(ref_name)).is_ok() {
+            let _ = stash_drop(repo, Some(ref_name));
+        }
+    }
+    Ok(())
 }
 
 pub fn create_branch(repo: &str, branch_name: &str) -> Result<(), String> {
