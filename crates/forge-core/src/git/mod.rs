@@ -34,17 +34,23 @@ pub use diff::*;
 pub use extensibility::*;
 pub use github::*;
 pub use history::*;
-pub use hosting::*;
+pub use hosting::{
+    branch_name_from_issue, extract_issue_refs, CiCheckConclusion, CiPipelineRun,
+    DeviceFlowPrompt, IssueState, PrReviewComment, PrState,
+};
 pub use lfs::*;
 pub use ops::*;
 pub use patch::*;
 pub use providers::*;
 pub use remote::*;
 pub use repo::*;
-pub use rich_diff::*;
+pub use rich_diff::{
+    compute_word_diff, detect_language, inspect_binary_diff, BinaryDiffMeta, SyntaxLanguage,
+    WordDiffKind, WordDiffSpan,
+};
 pub use scale::*;
 pub use signing::*;
 pub use stash::*;
 pub use status::*;
-pub use time_machine::*;
+pub use time_machine::{BisectSessionState, InteractiveRebasePlan, RebaseAction, RebaseEntry};
 pub use workspace::*;

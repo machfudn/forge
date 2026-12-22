@@ -131,8 +131,10 @@ pub fn parse_blame_porcelain(output: &str) -> Vec<BlameLine> {
             current_author = author.to_string();
         } else if let Some(ts) = raw.strip_prefix("author-time ") {
             current_ts = ts.trim().parse::<i64>().unwrap_or(0);
-        } else if raw.len() >= 40 && raw.chars().take(40).all(|c| c.is_ascii_hexdigit()) {
-            current_sha = raw[..7].to_string();
+        } else if let Some(oid) = raw.split_whitespace().next() {
+            if (oid.len() == 40 || oid.len() == 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+                current_sha = oid[..7].to_string();
+            }
         }
     }
 
@@ -204,5 +206,19 @@ mod tests {
         let meta = inspect_binary_diff("assets/logo.png", 1024, 1536);
         assert!(meta.is_image);
         assert_eq!(meta.size_delta_bytes(), 512);
+    }
+
+    #[test]
+    fn parse_blame_porcelain_supports_sha1_and_sha256() {
+        let sha1 = "0123456789abcdef0123456789abcdef01234567";
+        let sha256 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let raw = format!(
+            "{sha1} 1 1 1\nauthor Alice\nauthor-time 1700000000\n\tfirst line\n\
+             {sha256} 2 2 1\nauthor Bob\nauthor-time 1700000100\n\tsecond line\n"
+        );
+        let parsed = parse_blame_porcelain(&raw);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].sha, "0123456");
+        assert_eq!(parsed[1].sha, "fedcba9");
     }
 }

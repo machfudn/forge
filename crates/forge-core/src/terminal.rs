@@ -121,6 +121,7 @@ impl TerminalManager {
             for (id, label, path) in [
                 ("zsh", "Zsh", "/bin/zsh"),
                 ("bash", "Bash", "/bin/bash"),
+                ("fish", "Fish", "/usr/bin/fish"),
                 ("sh", "POSIX sh", "/bin/sh"),
             ] {
                 let exists = Path::new(path).exists();
