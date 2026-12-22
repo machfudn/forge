@@ -34,12 +34,27 @@ pub enum Icon {
     Undo,
     Swap,
     User,
+    Actions,
+    Cloud,
+    CloudCheck,
+    Upload,
+    Download,
+    ArrowUp,
+    ArrowDown,
+    File,
+    Pencil,
+    Shield,
+    Lock,
+    Key,
+    Cpu,
+    Palette,
+    GitCompare,
+    History,
     GitHub,
     GitLab,
     Bitbucket,
     Azure,
     LocalRepo,
-    ForgeLogo,
 }
 
 fn to_color(v: [f32; 4]) -> Color {
@@ -598,26 +613,313 @@ pub fn icon(kind: Icon, size: f32, color_rgba: [f32; 4]) -> El {
                 col,
             );
         }
-        Icon::ForgeLogo => {
-            // Anvil / Forge geometric emblem
+        Icon::Actions => {
             shape = shape
+                .stroke_path(&circle(8.0 * s, 8.0 * s, 6.0 * s), sw, LineCap::Round, col)
                 .fill_path(
                     &Path::new()
-                        .move_to(p(2.5, 4.0))
-                        .line_to(p(13.5, 4.0))
-                        .line_to(p(11.8, 8.2))
-                        .line_to(p(5.2, 8.2))
-                        .line_to(p(2.5, 6.2))
+                        .move_to(p(6.4, 5.1))
+                        .line_to(p(11.4, 8.0))
+                        .line_to(p(6.4, 10.9))
                         .close(),
                     col,
-                )
-                .fill_path(
+                );
+        }
+        Icon::Cloud => {
+            shape = shape.stroke_path(
+                &Path::new()
+                    .move_to(p(4.4, 12.5))
+                    .line_to(p(11.6, 12.5))
+                    .cubic_to(p(13.6, 12.5), p(14.5, 10.8), p(14.0, 9.1))
+                    .cubic_to(p(13.6, 7.8), p(12.4, 7.2), p(11.3, 7.2))
+                    .cubic_to(p(10.8, 4.7), p(8.5, 3.4), p(6.2, 4.2))
+                    .cubic_to(p(4.4, 4.8), p(3.5, 6.4), p(3.7, 8.0))
+                    .cubic_to(p(2.2, 8.4), p(1.6, 10.0), p(2.2, 11.4))
+                    .cubic_to(p(2.6, 12.1), p(3.5, 12.5), p(4.4, 12.5))
+                    .close(),
+                sw,
+                LineCap::Round,
+                col,
+            );
+        }
+        Icon::CloudCheck => {
+            shape = shape
+                .stroke_path(
                     &Path::new()
-                        .move_to(p(6.2, 8.2))
-                        .line_to(p(10.4, 8.2))
-                        .line_to(p(12.2, 13.0))
-                        .line_to(p(4.4, 13.0))
+                        .move_to(p(4.4, 12.5))
+                        .line_to(p(11.6, 12.5))
+                        .cubic_to(p(13.6, 12.5), p(14.5, 10.8), p(14.0, 9.1))
+                        .cubic_to(p(13.6, 7.8), p(12.4, 7.2), p(11.3, 7.2))
+                        .cubic_to(p(10.8, 4.7), p(8.5, 3.4), p(6.2, 4.2))
+                        .cubic_to(p(4.4, 4.8), p(3.5, 6.4), p(3.7, 8.0))
+                        .cubic_to(p(2.2, 8.4), p(1.6, 10.0), p(2.2, 11.4))
+                        .cubic_to(p(2.6, 12.1), p(3.5, 12.5), p(4.4, 12.5))
                         .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(6.0, 9.3))
+                        .line_to(p(7.5, 10.8))
+                        .line_to(p(10.3, 7.8)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::Upload => {
+            shape = shape
+                .stroke_path(&Path::new().move_to(p(8.0, 10.2)).line_to(p(8.0, 2.5)), sw, LineCap::Round, col)
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.8, 5.6))
+                        .line_to(p(8.0, 2.4))
+                        .line_to(p(11.2, 5.6)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(2.5, 10.5))
+                        .line_to(p(2.5, 13.4))
+                        .line_to(p(13.5, 13.4))
+                        .line_to(p(13.5, 10.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::Download => {
+            shape = shape
+                .stroke_path(&Path::new().move_to(p(8.0, 2.4)).line_to(p(8.0, 10.2)), sw, LineCap::Round, col)
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.8, 7.2))
+                        .line_to(p(8.0, 10.4))
+                        .line_to(p(11.2, 7.2)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(2.5, 10.8))
+                        .line_to(p(2.5, 13.5))
+                        .line_to(p(13.5, 13.5))
+                        .line_to(p(13.5, 10.8)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::ArrowUp => {
+            shape = shape
+                .stroke_path(&Path::new().move_to(p(8.0, 13.0)).line_to(p(8.0, 3.0)), sw, LineCap::Round, col)
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.5, 6.5))
+                        .line_to(p(8.0, 3.0))
+                        .line_to(p(11.5, 6.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::ArrowDown => {
+            shape = shape
+                .stroke_path(&Path::new().move_to(p(8.0, 3.0)).line_to(p(8.0, 13.0)), sw, LineCap::Round, col)
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.5, 9.5))
+                        .line_to(p(8.0, 13.0))
+                        .line_to(p(11.5, 9.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::File => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(3.0, 2.0))
+                        .line_to(p(9.5, 2.0))
+                        .line_to(p(13.0, 5.5))
+                        .line_to(p(13.0, 14.0))
+                        .line_to(p(3.0, 14.0))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(9.5, 2.0))
+                        .line_to(p(9.5, 5.5))
+                        .line_to(p(13.0, 5.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::Pencil => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(11.2, 2.4))
+                        .line_to(p(13.6, 4.8))
+                        .line_to(p(5.4, 13.0))
+                        .line_to(p(2.4, 13.6))
+                        .line_to(p(3.0, 10.6))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(&Path::new().move_to(p(9.4, 4.2)).line_to(p(11.8, 6.6)), sw, LineCap::Round, col);
+        }
+        Icon::Shield => {
+            shape = shape.stroke_path(
+                &Path::new()
+                    .move_to(p(8.0, 1.8))
+                    .line_to(p(13.5, 4.0))
+                    .line_to(p(13.0, 9.2))
+                    .cubic_to(p(12.6, 11.8), p(10.2, 13.5), p(8.0, 14.2))
+                    .cubic_to(p(5.8, 13.5), p(3.4, 11.8), p(3.0, 9.2))
+                    .line_to(p(2.5, 4.0))
+                    .close(),
+                sw,
+                LineCap::Round,
+                col,
+            );
+        }
+        Icon::Lock => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(3.4, 7.2))
+                        .line_to(p(12.6, 7.2))
+                        .line_to(p(12.6, 13.8))
+                        .line_to(p(3.4, 13.8))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(5.2, 7.2))
+                        .line_to(p(5.2, 4.8))
+                        .cubic_to(p(5.2, 2.8), p(10.8, 2.8), p(10.8, 4.8))
+                        .line_to(p(10.8, 7.2)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::Key => {
+            shape = shape
+                .stroke_path(&circle(5.2 * s, 10.6 * s, 2.7 * s), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(7.2, 8.6)).line_to(p(13.6, 2.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(11.4, 4.4)).line_to(p(13.2, 6.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(13.0, 2.8)).line_to(p(14.4, 4.2)), sw, LineCap::Round, col);
+        }
+        Icon::Cpu => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.0, 4.0))
+                        .line_to(p(12.0, 4.0))
+                        .line_to(p(12.0, 12.0))
+                        .line_to(p(4.0, 12.0))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(6.4, 6.4))
+                        .line_to(p(9.6, 6.4))
+                        .line_to(p(9.6, 9.6))
+                        .line_to(p(6.4, 9.6))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(&Path::new().move_to(p(6.2, 1.8)).line_to(p(6.2, 4.0)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(9.8, 1.8)).line_to(p(9.8, 4.0)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(6.2, 12.0)).line_to(p(6.2, 14.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(9.8, 12.0)).line_to(p(9.8, 14.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(1.8, 6.2)).line_to(p(4.0, 6.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(1.8, 9.8)).line_to(p(4.0, 9.8)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(12.0, 6.2)).line_to(p(14.2, 6.2)), sw, LineCap::Round, col)
+                .stroke_path(&Path::new().move_to(p(12.0, 9.8)).line_to(p(14.2, 9.8)), sw, LineCap::Round, col);
+        }
+        Icon::Palette => {
+            shape = shape
+                .stroke_path(&circle(8.0 * s, 8.0 * s, 5.8 * s), sw, LineCap::Round, col)
+                .fill_path(&circle(5.5 * s, 6.5 * s, 1.1 * s), col)
+                .fill_path(&circle(8.4 * s, 5.0 * s, 1.1 * s), col)
+                .fill_path(&circle(10.8 * s, 7.6 * s, 1.1 * s), col)
+                .fill_path(&circle(6.8 * s, 10.6 * s, 1.2 * s), col);
+        }
+        Icon::GitCompare => {
+            shape = shape
+                .stroke_path(&circle(4.5 * s, 4.5 * s, 2.0 * s), sw, LineCap::Round, col)
+                .stroke_path(&circle(11.5 * s, 11.5 * s, 2.0 * s), sw, LineCap::Round, col)
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(4.5, 6.5))
+                        .line_to(p(4.5, 9.5))
+                        .cubic_to(p(4.5, 11.2), p(6.0, 11.5), p(9.5, 11.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(11.5, 9.5))
+                        .line_to(p(11.5, 6.5))
+                        .cubic_to(p(11.5, 4.8), p(10.0, 4.5), p(6.5, 4.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::History => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(3.0, 5.5))
+                        .cubic_to(p(4.2, 3.0), p(7.6, 2.0), p(10.6, 3.0))
+                        .cubic_to(p(13.4, 4.0), p(14.5, 7.4), p(13.2, 10.6))
+                        .cubic_to(p(12.0, 13.4), p(8.4, 14.4), p(5.4, 13.0))
+                        .cubic_to(p(3.6, 12.2), p(2.6, 10.4), p(2.5, 8.5)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(2.2, 3.2))
+                        .line_to(p(2.8, 5.8))
+                        .line_to(p(5.4, 5.2)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(8.0, 5.0))
+                        .line_to(p(8.0, 8.3))
+                        .line_to(p(10.6, 9.8)),
+                    sw,
+                    LineCap::Round,
                     col,
                 );
         }

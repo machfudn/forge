@@ -10,7 +10,7 @@ use forge_theme::ForgeTokens;
 use rune::tok::type_;
 use rune::{text, El};
 
-pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, t: ForgeTokens) -> El {
+pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> El {
     match kind {
         ModalKind::OpenRepo => workspace::open_repo_modal(s, t),
         ModalKind::CloneRepo => workspace::clone_repo_modal(s, t),
@@ -20,7 +20,7 @@ pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, t: ForgeTokens) -> El {
         ModalKind::Accounts => workspace::accounts_modal(s, t),
         ModalKind::Diagnostics => workspace::diagnostics_modal(s, t),
         ModalKind::AppLogs => workspace::app_logs_modal(s, t),
-        ModalKind::Branch => branch::branch_modal(s, t),
+        ModalKind::Branch => branch::branch_modal(s, win_size, t),
         ModalKind::BranchSwitchCarry => branch::branch_switch_carry_modal(s, t),
         ModalKind::DivergentBranches => branch::divergent_branches_modal(s, t),
         ModalKind::ProtectedBranch => branch::protected_branch_modal(s, t),
@@ -72,6 +72,12 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         s.modal_error.as_deref(),
         Some(s.i18n.t(s.locale, "common.confirmContinue")),
         Some(Box::new(|s: &mut ForgeAppState| {
+            if s.confirm_action == ConfirmAction::ForcePush {
+                s.confirm_action = ConfirmAction::None;
+                s.active_modal = None;
+                s.force_push_lease();
+                return;
+            }
             let target = s.confirm_target.clone();
             let res: Result<String, String> = match s.confirm_action {
                 ConfirmAction::DeleteBranch => forge_core::git::delete_branch(&s.repo_path, &target, true),
@@ -82,6 +88,27 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .map(|_| format!("Discarded {target}")),
                 ConfirmAction::DiscardAll => forge_core::git::discard_all_changes(&s.repo_path)
                     .map(|_| "Discarded all".into()),
+                ConfirmAction::DiscardSelected => {
+                    let paths: Vec<String> = if s.selected_files_checked.is_empty() {
+                        s.files.iter().filter(|f| f.staged).map(|f| f.path.clone()).collect()
+                    } else {
+                        s.selected_files_checked.iter().cloned().collect()
+                    };
+                    let mut count = 0usize;
+                    let mut last_err = None;
+                    for p in paths {
+                        match forge_core::git::discard_changes(&s.repo_path, &p) {
+                            Ok(_) => count += 1,
+                            Err(e) => last_err = Some(e),
+                        }
+                    }
+                    s.selected_files_checked.clear();
+                    if let Some(e) = last_err {
+                        Err(e)
+                    } else {
+                        Ok(format!("Discarded {count} selected file(s)"))
+                    }
+                }
                 ConfirmAction::UndoLastCommit => forge_core::git::undo_last_commit(&s.repo_path),
                 ConfirmAction::ResetSoft => {
                     forge_core::git::reset_to_commit(&s.repo_path, &target, false)
@@ -95,10 +122,6 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 ConfirmAction::DeleteTag => forge_core::git::delete_tag(&s.repo_path, &target),
                 ConfirmAction::RevertCommit => {
                     forge_core::git::revert_commit(&s.repo_path, &target)
-                }
-                ConfirmAction::ForcePush => {
-                    let b = s.current_branch.clone();
-                    forge_core::git::force_push(&s.repo_path, Some("origin"), Some(&b), None)
                 }
                 _ => Ok("Confirmed".into()),
             };

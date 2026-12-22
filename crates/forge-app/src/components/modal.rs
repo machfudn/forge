@@ -21,14 +21,16 @@ pub fn modal_frame(
 ) -> El {
     let key_str = key.into();
     let title_str = title.into();
+    let title_a11y = title_str.clone();
 
-    let mut header = col().w_full().gap(4.0).child(
+    let mut header = col().w_full().min_w(0.0).gap(4.0).child(
         row()
             .w_full()
+            .min_w(0.0)
             .justify_between()
             .items_center()
             .gap(10.0)
-            .child(text(title_str).font(type_::TITLE).color(c(t.text)))
+            .child(text(title_str).font(type_::TITLE).color(c(t.text)).truncate())
             .child(
                 icon_btn("modal-close-btn", Icon::Close, "Close modal", false, false, t).on_press(
                     |s: &mut ForgeAppState| {
@@ -44,7 +46,7 @@ pub fn modal_frame(
         }
     }
 
-    let mut footer_row = row().w_full().justify_end().items_center().gap(8.0);
+    let mut footer_row = row().w_full().flex_wrap().justify_end().items_center().gap(8.0);
     if let Some(sec) = secondary_label {
         footer_row = footer_row.child(
             secondary_btn("modal-cancel-btn", sec, t).on_press(|s: &mut ForgeAppState| {
@@ -66,7 +68,14 @@ pub fn modal_frame(
     let mut dialog = with_shadow(
         col()
             .key("modal-dialog")
-            .w(width)
+            .role("dialog")
+            .label(title_a11y)
+            .modal(true, |s: &mut ForgeAppState| {
+                s.active_modal = None;
+                s.modal_error = None;
+            })
+            .w_full()
+            .min_w(0.0)
             .max_w(width)
             .max_h(max_height)
             .padding(18.0)
@@ -79,6 +88,7 @@ pub fn modal_frame(
     )
         .child(
             el().w_full()
+                .min_w(0.0)
                 .pb(10.0)
                 .border_sides([0.0, 0.0, t.panel_border_width, 0.0], c(t.border))
                 .child(header),
@@ -86,6 +96,9 @@ pub fn modal_frame(
         .child(
             col()
                 .w_full()
+                .min_w(0.0)
+                .shrink()
+                .min_h(0.0)
                 .max_h((max_height - 135.0).max(160.0))
                 .scroll(ScrollSpec::default())
                 .gap(10.0)
@@ -119,6 +132,7 @@ pub fn modal_frame(
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
+        .padding(12.0)
         .center()
         .on_escape(|s: &mut ForgeAppState, _tx| {
             s.active_modal = None;
@@ -129,11 +143,7 @@ pub fn modal_frame(
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .fill(c(t.bg_overlay))
-                .on_press(|s: &mut ForgeAppState| {
-                    s.active_modal = None;
-                    s.modal_error = None;
-                }),
+                .fill(c(t.bg_overlay)),
         )
         .child(dialog)
 }

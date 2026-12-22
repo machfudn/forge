@@ -1,12 +1,16 @@
 use crate::components::dropdown::dropdown_trigger;
 use crate::components::icons::{icon, Icon};
 use crate::components::modal::modal_frame;
-use crate::components::{badge_pill, control_btn, danger_btn, input_box, primary_btn, secondary_btn};
+use crate::components::image_diff::render_image_diff;
+use crate::components::{
+    badge_pill, control_btn, danger_btn, forge_multiline_input, forge_text_input, input_box,
+    multiline_input_box, primary_btn, secondary_btn,
+};
 use crate::state::{c, parse_unified_diff, ActiveView, CompareTab, DiffLineKind, DropdownId, ForgeAppState};
 use crate::utils::set_text_edit;
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, Cursor, El, ScrollSpec};
+use rune::{col, el, row, text, Cursor, El, ScrollSpec};
 
 pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     let conflicted_files: Vec<String> = s
@@ -49,8 +53,8 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         s.conflict_manual_mode = false;
                         s.open_conflict_editor(&cf_owned);
                     })
-                    .child(icon(Icon::AlertTriangle, 13.0, t.warning))
-                    .child(text(cf.clone()).font(type_::BODY).color(c(t.text))),
+                    .child(icon(Icon::AlertTriangle, 13.0, t.warning).shrink_by(0.0))
+                    .child(text(cf.clone()).font(type_::BODY).color(c(t.text)).min_w(0.0).grow(1.0).truncate_middle()),
             );
         }
     }
@@ -64,11 +68,18 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .gap(6.0)
                 .child(text("Manual Edit").font(type_::LABEL).color(c(t.text_accent)))
                 .child(
-                    input_box(
-                        text_input(&s.conflict_manual_edit, rune::TextStyle::new(12.0, 400.0))
-                            .key("conflict-manual-input")
-                            .return_inserts_newline(true)
-                            .on_edit(|s: &mut ForgeAppState| &mut s.conflict_manual_edit),
+                    multiline_input_box(
+                        forge_multiline_input(
+                            &s.conflict_manual_edit,
+                            "conflict-manual-input",
+                            "",
+                            12.0,
+                            180.0,
+                            t,
+                        )
+                        .on_edit(|s: &mut ForgeAppState| &mut s.conflict_manual_edit),
+                        180.0,
+                        320.0,
                         false,
                         t,
                     )
@@ -83,15 +94,39 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(
                         secondary_btn("conflict-accept-current", s.i18n.t(s.locale, "conflict.acceptAllOurs"), t)
                             .on_press(|s: &mut ForgeAppState| {
-                                s.set_status("Accepted Current (HEAD) changes", false);
-                                s.active_modal = None;
+                                let fp = s.conflict_file_path.clone();
+                                match forge_core::git::resolve_conflict_side(&s.repo_path, &fp, true) {
+                                    Ok(()) => {
+                                        s.refresh_repo();
+                                        let msg = s.i18n.t_with(s.locale, "conflict.savedAndStaged", &[("file", &fp)]);
+                                        s.set_status(msg, false);
+                                        if let Some(next_cf) = s.files.iter().find(|fc| fc.is_conflict && fc.path != fp).map(|fc| fc.path.clone()) {
+                                            s.open_conflict_editor(&next_cf);
+                                        } else {
+                                            s.active_modal = None;
+                                        }
+                                    }
+                                    Err(e) => s.modal_error = Some(e),
+                                }
                             }),
                     )
                     .child(
                         secondary_btn("conflict-accept-incoming", s.i18n.t(s.locale, "conflict.acceptAllTheirs"), t)
                             .on_press(|s: &mut ForgeAppState| {
-                                s.set_status("Accepted Incoming changes", false);
-                                s.active_modal = None;
+                                let fp = s.conflict_file_path.clone();
+                                match forge_core::git::resolve_conflict_side(&s.repo_path, &fp, false) {
+                                    Ok(()) => {
+                                        s.refresh_repo();
+                                        let msg = s.i18n.t_with(s.locale, "conflict.savedAndStaged", &[("file", &fp)]);
+                                        s.set_status(msg, false);
+                                        if let Some(next_cf) = s.files.iter().find(|fc| fc.is_conflict && fc.path != fp).map(|fc| fc.path.clone()) {
+                                            s.open_conflict_editor(&next_cf);
+                                        } else {
+                                            s.active_modal = None;
+                                        }
+                                    }
+                                    Err(e) => s.modal_error = Some(e),
+                                }
                             }),
                     ),
             );
@@ -218,12 +253,22 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         }
     }
 
-    let body = row()
-        .w_full()
-        .h(380.0)
-        .gap(10.0)
-        .child(left_list)
-        .child(right_blocks);
+    let stack = s.window_size[0] < 720.0;
+    let body = if stack {
+        col()
+            .w_full()
+            .h(380.0)
+            .gap(10.0)
+            .child(left_list.w_full().max_h(110.0))
+            .child(right_blocks)
+    } else {
+        row()
+            .w_full()
+            .h(380.0)
+            .gap(10.0)
+            .child(left_list)
+            .child(right_blocks)
+    };
 
     modal_frame(
         "conflict-editor",
@@ -356,7 +401,9 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
 
     let tab_row = row()
         .w_full()
+        .flex_wrap()
         .gap(6.0)
+        .items_center()
         .child(
             control_btn(
                 "compare-tab-files",
@@ -382,13 +429,48 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 t,
             )
             .on_press(|s: &mut ForgeAppState| s.compare_tab = CompareTab::Commits),
+        )
+        .child(
+            input_box(
+                row()
+                    .w_full()
+                    .min_w(0.0)
+                    .items_center()
+                    .pl(8.0)
+                    .gap(4.0)
+                    .child(icon(Icon::Search, 12.0, t.text_muted))
+                    .child(
+                        forge_text_input(
+                            &s.compare_filter_edit,
+                            "cmp-file-filter-input",
+                            "Filter compared files / commits...",
+                            12.0,
+                            t,
+                        )
+                        .on_edit(|s: &mut ForgeAppState| &mut s.compare_filter_edit)
+                        .grow(1.0),
+                    ),
+                false,
+                t,
+            )
+            .grow(1.0)
+            .min_w(160.0),
         );
 
+    let cmp_q = s.compare_filter_edit.text.trim().to_ascii_lowercase();
+    let stack = s.window_size[0] < 720.0;
     let mut content = col().w_full().h(280.0).gap(6.0);
     if let Some(sum) = &s.compare_summary {
         if s.compare_tab == CompareTab::Commits {
             let mut cl = col().w_full().gap(4.0).min_h(0.0).scroll(ScrollSpec::default());
             for (i, cm) in sum.commits.iter().enumerate() {
+                if !cmp_q.is_empty()
+                    && !cm.summary.to_ascii_lowercase().contains(&cmp_q)
+                    && !cm.short_sha.to_ascii_lowercase().contains(&cmp_q)
+                    && !cm.author.to_ascii_lowercase().contains(&cmp_q)
+                {
+                    continue;
+                }
                 cl = cl.child(
                     row()
                         .key(format!("cmp-commit-{i}"))
@@ -397,16 +479,25 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .gap(8.0)
                         .fill(c(t.surface_elevated))
                         .border(1.0, c(t.border_muted))
-                        .child(text(cm.short_sha.clone()).font(type_::LABEL).color(c(t.text_accent)))
-                        .child(text(cm.summary.clone()).font(type_::BODY).color(c(t.text)))
-                        .child(text(cm.author.clone()).font(type_::LABEL).color(c(t.text_muted))),
+                        .child(text(cm.short_sha.clone()).font(type_::LABEL).color(c(t.text_accent)).shrink_by(0.0))
+                        .child(text(cm.summary.clone()).font(type_::BODY).color(c(t.text)).min_w(0.0).grow(1.0).truncate())
+                        .child(text(cm.author.clone()).font(type_::LABEL).color(c(t.text_muted)).max_w(140.0).truncate()),
                 );
             }
             content = content.child(cl);
         } else {
-            let mut fl = col().w(240.0).gap(3.0).min_h(0.0).scroll(ScrollSpec::default());
+            let mut fl = col()
+                .w(if stack { s.window_size[0] - 64.0 } else { 240.0 })
+                .max_h(if stack { 110.0 } else { 280.0 })
+                .gap(3.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default());
             for (i, f) in sum.files.iter().enumerate() {
+                if !cmp_q.is_empty() && !f.path.to_ascii_lowercase().contains(&cmp_q) {
+                    continue;
+                }
                 let fp = f.path.clone();
+                let old_fp = f.old_path.clone();
                 let active = s.compare_selected_file.as_deref() == Some(fp.as_str());
                 fl = fl.child(
                     el().key(format!("cmp-file-{i}"))
@@ -416,39 +507,116 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .border(1.0, if active { c(t.accent) } else { c(t.border_muted) })
                         .on_press(move |s: &mut ForgeAppState| {
                             s.compare_selected_file = Some(fp.clone());
+                            s.compare_svg_code_mode = false;
+                            let is_img = forge_core::git::is_image_path(&fp);
+                            s.compare_is_image_diff = is_img;
+                            s.compare_image_old = None;
+                            s.compare_image_new = None;
+                            if is_img {
+                                let (io, in_) = crate::state::load_compare_decoded_images(
+                                    &s.repo_path,
+                                    &s.compare_base,
+                                    &s.compare_target,
+                                    &fp,
+                                    old_fp.as_deref(),
+                                    s.compare_three_dot,
+                                );
+                                s.compare_image_old = io;
+                                s.compare_image_new = in_;
+                                if fp.to_ascii_lowercase().ends_with(".svg")
+                                    && s.compare_image_old.is_none()
+                                    && s.compare_image_new.is_none()
+                                {
+                                    s.compare_svg_code_mode = true;
+                                }
+                            }
                             if let Ok(raw) = forge_core::git::get_compare_file_diff(
                                 &s.repo_path,
                                 &s.compare_base,
                                 &s.compare_target,
                                 &fp,
-                                None,
+                                old_fp.as_deref(),
                                 s.compare_three_dot,
                                 s.ignore_whitespace,
                             ) {
                                 s.compare_file_diff = parse_unified_diff(&raw);
                             }
                         })
-                        .child(text(format!("{} {}", f.status_code, f.path)).font(type_::BODY).color(c(t.text))),
+                        .child(text(format!("{} {}", f.status_code, f.path)).font(type_::BODY).color(c(t.text)).truncate_middle()),
                 );
             }
-            let mut dl_col = col().grow(1.0).gap(1.0).min_h(0.0).scroll(ScrollSpec::default());
-            for (i, dl) in s.compare_file_diff.iter().take(200).enumerate() {
-                let (bg, fg) = match dl.kind {
-                    DiffLineKind::Added => (c(t.diff_add_bg), c(t.diff_add_text)),
-                    DiffLineKind::Removed => (c(t.diff_del_bg), c(t.diff_del_text)),
-                    DiffLineKind::Header => (c(t.diff_meta_bg), c(t.diff_meta_text)),
-                    DiffLineKind::Context => (c(t.surface), c(t.text)),
-                };
+            let cmp_is_svg = s
+                .compare_selected_file
+                .as_deref()
+                .is_some_and(|p| p.to_ascii_lowercase().ends_with(".svg"));
+            let show_cmp_img = s.compare_is_image_diff && (!cmp_is_svg || !s.compare_svg_code_mode);
+            let mut dl_col = col().grow(1.0).min_w(0.0).gap(4.0).min_h(0.0).scroll(ScrollSpec::default());
+            if cmp_is_svg {
                 dl_col = dl_col.child(
-                    el().key(format!("cmp-dl-{i}"))
-                        .w_full()
-                        .px(6.0)
-                        .py(1.0)
-                        .fill(bg)
-                        .child(text(dl.content.clone()).font(type_::LABEL).color(fg)),
+                    row()
+                        .gap(4.0)
+                        .items_center()
+                        .child(
+                            control_btn(
+                                "cmp-svg-visual",
+                                s.i18n.t(s.locale, "diff.svgVisualToggle"),
+                                !s.compare_svg_code_mode,
+                                t,
+                            )
+                            .on_press(|s: &mut ForgeAppState| s.compare_svg_code_mode = false),
+                        )
+                        .child(
+                            control_btn(
+                                "cmp-svg-code",
+                                s.i18n.t(s.locale, "diff.svgCodeToggle"),
+                                s.compare_svg_code_mode,
+                                t,
+                            )
+                            .on_press(|s: &mut ForgeAppState| s.compare_svg_code_mode = true),
+                        ),
                 );
             }
-            content = content.child(row().w_full().grow(1.0).min_h(0.0).gap(8.0).child(fl).child(dl_col));
+            if show_cmp_img {
+                dl_col = dl_col.child(render_image_diff(
+                    "cmp",
+                    s,
+                    s.compare_image_old.as_ref(),
+                    s.compare_image_new.as_ref(),
+                    true,
+                    t,
+                ));
+            } else {
+                for (i, dl) in s.compare_file_diff.iter().take(1500).enumerate() {
+                    let (bg, fg) = match dl.kind {
+                        DiffLineKind::Added => (c(t.diff_add_bg), c(t.diff_add_text)),
+                        DiffLineKind::Removed => (c(t.diff_del_bg), c(t.diff_del_text)),
+                        DiffLineKind::Header => (c(t.diff_meta_bg), c(t.diff_meta_text)),
+                        DiffLineKind::Context => (c(t.surface), c(t.text)),
+                    };
+                    dl_col = dl_col.child(
+                        el().key(format!("cmp-dl-{i}"))
+                            .w_full()
+                            .min_w(0.0)
+                            .px(6.0)
+                            .py(1.0)
+                            .fill(bg)
+                            .child(
+                                text(dl.content.clone())
+                                    .font(type_::LABEL)
+                                    .color(fg)
+                                    .w_full()
+                                    .min_w(0.0)
+                                    .wrap()
+                                    .wrap_anywhere(),
+                            ),
+                    );
+                }
+            }
+            if stack {
+                content = content.child(col().w_full().grow(1.0).min_h(0.0).gap(8.0).child(fl).child(dl_col));
+            } else {
+                content = content.child(row().w_full().grow(1.0).min_h(0.0).gap(8.0).child(fl).child(dl_col));
+            }
         }
     }
 
@@ -476,8 +644,8 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
 }
 
 pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
-    let active = s.roadmap.bisect_session.active;
-    let est = s.roadmap.bisect_session.remaining_steps_estimate();
+    let active = s.bisect_session.active;
+    let est = s.bisect_session.remaining_steps_estimate();
 
     let mut body = col()
         .w_full()
@@ -504,8 +672,7 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(text(s.i18n.t(s.locale, "bisect.currentTesting")).font(type_::LABEL).color(c(t.text_muted)))
                     .child(
                         text(
-                            s.roadmap
-                                .bisect_session
+                            s.bisect_session
                                 .current_sha
                                 .clone()
                                 .unwrap_or_else(|| "HEAD".into()),
@@ -524,8 +691,8 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             .on_press(|s: &mut ForgeAppState| {
                                 match forge_core::git::bisect_step(&s.repo_path, "good") {
                                     Ok(st) => {
-                                        s.roadmap.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
-                                        s.roadmap.bisect_session.active = st.is_active;
+                                        s.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
+                                        s.bisect_session.active = st.is_active;
                                         let msg = s.i18n.t(s.locale, "bisect.stepStatus").to_string();
                                         s.set_status(msg, false);
                                     }
@@ -538,8 +705,8 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             .on_press(|s: &mut ForgeAppState| {
                                 match forge_core::git::bisect_step(&s.repo_path, "bad") {
                                     Ok(st) => {
-                                        s.roadmap.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
-                                        s.roadmap.bisect_session.active = st.is_active;
+                                        s.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
+                                        s.bisect_session.active = st.is_active;
                                         let msg = s.i18n.t(s.locale, "bisect.stepStatus").to_string();
                                         s.set_status(msg, false);
                                     }
@@ -550,7 +717,7 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(
                         secondary_btn("bisect-inspect-btn", s.i18n.t(s.locale, "bisect.inspectCommitBtn"), t)
                             .on_press(|s: &mut ForgeAppState| {
-                                if let Some(sha) = s.roadmap.bisect_session.current_sha.clone() {
+                                if let Some(sha) = s.bisect_session.current_sha.clone() {
                                     s.active_modal = None;
                                     s.active_view = ActiveView::History;
                                     set_text_edit(&mut s.history_search_edit, &sha);
@@ -562,7 +729,7 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         secondary_btn("bisect-reset-btn", s.i18n.t(s.locale, "bisect.abortBtn"), t)
                             .on_press(|s: &mut ForgeAppState| {
                                 let _ = forge_core::git::bisect_reset(&s.repo_path);
-                                s.roadmap.bisect_session.active = false;
+                                s.bisect_session.active = false;
                                 s.active_modal = None;
                                 s.refresh_repo();
                                 let msg = s.i18n.t(s.locale, "bisect.resetStatus").to_string();
@@ -573,33 +740,31 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     } else {
         body = body
             .child(text(s.i18n.t(s.locale, "bisect.badCommitLabel")).font(type_::LABEL).color(c(t.text)))
-            .child(
-                el().w_full()
-                    .padding(7.0)
-                    .fill(c(t.bg_input))
-                    .border(t.control_border_width, c(t.border))
-                    .child(
-                        text_input(&s.modal_input_1_edit, rune::TextStyle::new(13.0, 400.0))
-                            .key("modal-input-1")
-                            .single_line()
-                            .placeholder(s.i18n.t(s.locale, "bisect.badCommitPlaceholder"), c(t.text_muted))
-                            .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_1_edit),
-                    ),
-            )
+            .child(input_box(
+                forge_text_input(
+                    &s.modal_input_1_edit,
+                    "modal-input-1",
+                    s.i18n.t(s.locale, "bisect.badCommitPlaceholder"),
+                    13.0,
+                    t,
+                )
+                .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_1_edit),
+                false,
+                t,
+            ))
             .child(text(s.i18n.t(s.locale, "bisect.goodCommitLabel")).font(type_::LABEL).color(c(t.text)))
-            .child(
-                el().w_full()
-                    .padding(7.0)
-                    .fill(c(t.bg_input))
-                    .border(t.control_border_width, c(t.border))
-                    .child(
-                        text_input(&s.modal_input_2_edit, rune::TextStyle::new(13.0, 400.0))
-                            .key("modal-input-2")
-                            .single_line()
-                            .placeholder(s.i18n.t(s.locale, "bisect.goodCommitPlaceholder"), c(t.text_muted))
-                            .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_2_edit),
-                    ),
-            );
+            .child(input_box(
+                forge_text_input(
+                    &s.modal_input_2_edit,
+                    "modal-input-2",
+                    s.i18n.t(s.locale, "bisect.goodCommitPlaceholder"),
+                    13.0,
+                    t,
+                )
+                .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_2_edit),
+                false,
+                t,
+            ));
     }
 
     modal_frame(
@@ -627,8 +792,8 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 }
                 match forge_core::git::bisect_start(&s.repo_path, &bad, &good) {
                     Ok(st) => {
-                        s.roadmap.bisect_session.active = st.is_active;
-                        s.roadmap.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
+                        s.bisect_session.active = st.is_active;
+                        s.bisect_session.current_sha = st.current_commit.map(|c| c.sha);
                         let msg = s.i18n.t(s.locale, "bisect.startedStatus").to_string();
                         s.set_status(msg, false);
                     }

@@ -1,14 +1,17 @@
 use crate::components::icons::{icon, Icon};
 use crate::components::{
-    avatar_badge, badge_pill, checkbox_row, link_btn, radio_row, with_shadow,
+    avatar_chip, badge_pill, checkbox_row, forge_text_input, input_box, link_btn,
+    radio_row, with_shadow,
 };
+use crate::platform::primary_modifier_label;
 use crate::state::{
-    c, AnchorRect, DropdownId, ForgeAppState, ModalKind, RowDensity, SettingsTab, ToolsModalTab,
+    c, AnchorRect, ConfirmAction, DropdownId, ForgeAppState, ModalKind, RowDensity, SettingsTab,
+    ToolsModalTab,
 };
 use crate::utils::set_text_edit;
 use forge_theme::ForgeTokens;
 use rune::tok::type_;
-use rune::{col, el, row, text, text_input, Cursor, El, ScrollSpec};
+use rune::{col, el, row, text, Cursor, El, ScrollSpec};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AnchorAlign {
@@ -28,8 +31,42 @@ pub fn dropdown_trigger<F>(
 where
     F: Fn(&mut ForgeAppState) + 'static,
 {
+    dropdown_trigger_inner(key, id, None, None, label, is_open, t, on_toggle)
+}
+
+/// Trigger button with a leading vector icon and optional max width for filter dropdowns.
+pub fn dropdown_trigger_icon_capped<F>(
+    key: impl Into<String>,
+    id: DropdownId,
+    leading_icon: Icon,
+    label: &str,
+    max_w: f32,
+    is_open: bool,
+    t: ForgeTokens,
+    on_toggle: F,
+) -> El
+where
+    F: Fn(&mut ForgeAppState) + 'static,
+{
+    dropdown_trigger_inner(key, id, Some(leading_icon), Some(max_w), label, is_open, t, on_toggle)
+}
+
+fn dropdown_trigger_inner<F>(
+    key: impl Into<String>,
+    id: DropdownId,
+    leading_icon: Option<Icon>,
+    max_w: Option<f32>,
+    label: &str,
+    is_open: bool,
+    t: ForgeTokens,
+    on_toggle: F,
+) -> El
+where
+    F: Fn(&mut ForgeAppState) + 'static,
+{
     let mut trigger = el()
         .key(key.into())
+        .min_w(0.0)
         .px(10.0)
         .py(5.0)
         .radius(t.radius_sm)
@@ -40,33 +77,45 @@ where
         .cursor(Cursor::Pointer)
         .focusable(true)
         .on_drawn_layout(move |s: &mut ForgeAppState, rect: [f32; 4]| {
-            s.dropdown_anchors.insert(
-                id,
-                AnchorRect {
-                    x: rect[0],
-                    y: rect[1],
-                    w: rect[2],
-                    h: rect[3],
-                },
-            );
+            s.set_dropdown_anchor(id, rect);
         })
         .on_press(on_toggle);
 
+    if let Some(mw) = max_w {
+        trigger = trigger.max_w(mw);
+    }
     if t.hard_shadow {
         trigger = with_shadow(trigger, t, t.shadow_sm_offset);
     }
 
+    let mut left = row().min_w(0.0).grow(1.0).shrink().gap(6.0).items_center();
+    if let Some(ic) = leading_icon {
+        left = left.child(icon(ic, 12.0, if is_open { t.text_accent } else { t.text_muted }).shrink_by(0.0));
+    }
+    left = left.child(
+        text(label.to_string())
+            .font(type_::BODY)
+            .color(c(t.text))
+            .min_w(0.0)
+            .shrink()
+            .truncate(),
+    );
+
     trigger.child(
         row()
+            .min_w(0.0)
             .gap(8.0)
             .items_center()
             .justify_between()
-            .child(text(label.to_string()).font(type_::BODY).color(c(t.text)))
-            .child(icon(
-                if is_open { Icon::ChevronUp } else { Icon::ChevronDown },
-                12.0,
-                t.text_muted,
-            )),
+            .child(left)
+            .child(
+                icon(
+                    if is_open { Icon::ChevronUp } else { Icon::ChevronDown },
+                    12.0,
+                    t.text_muted,
+                )
+                .shrink_by(0.0),
+            ),
     )
 }
 
@@ -121,12 +170,26 @@ fn popover_item(
     };
     let mut r = row()
         .w_full()
+        .min_w(0.0)
         .justify_between()
         .items_center()
         .gap(12.0)
-        .child(text(label.to_string()).font(type_::BODY).color(text_col));
+        .child(
+            text(label.to_string())
+                .font(type_::BODY)
+                .color(text_col)
+                .min_w(0.0)
+                .grow(1.0)
+                .shrink()
+                .truncate(),
+        );
     if let Some(h) = hint {
-        r = r.child(text(h.to_string()).font(type_::LABEL).color(c(t.text_muted)));
+        r = r.child(
+            text(h.to_string())
+                .font(type_::LABEL)
+                .color(c(t.text_muted))
+                .shrink_by(0.0),
+        );
     }
     let mut item = el()
         .key(key.into())
@@ -156,20 +219,28 @@ fn popover_check_item(
     t: ForgeTokens,
     on_press: impl Fn(&mut ForgeAppState) + 'static,
 ) -> El {
-    let mut left = row().gap(8.0).items_center();
+    let mut left = row().min_w(0.0).grow(1.0).shrink().gap(8.0).items_center();
     left = left.child(if active {
-        icon(Icon::Check, 13.0, t.accent)
+        icon(Icon::Check, 13.0, t.accent).shrink_by(0.0)
     } else {
-        el().size(13.0, 13.0)
+        el().size(13.0, 13.0).shrink_by(0.0)
     });
     left = left.child(
         text(label.to_string())
             .font(type_::BODY)
-            .color(if active { c(t.text_accent) } else { c(t.text) }),
+            .color(if active { c(t.text_accent) } else { c(t.text) })
+            .min_w(0.0)
+            .shrink()
+            .truncate(),
     );
-    let mut r = row().w_full().justify_between().items_center().gap(10.0).child(left);
+    let mut r = row().w_full().min_w(0.0).justify_between().items_center().gap(10.0).child(left);
     if let Some(h) = hint {
-        r = r.child(text(h.to_string()).font(type_::LABEL).color(c(t.text_muted)));
+        r = r.child(
+            text(h.to_string())
+                .font(type_::LABEL)
+                .color(c(t.text_muted))
+                .shrink_by(0.0),
+        );
     }
     el().key(key.into())
         .w_full()
@@ -186,9 +257,12 @@ fn popover_check_item(
 
 fn wrap_menu_panel(id: DropdownId, panel: El, t: ForgeTokens) -> El {
     with_shadow(panel, t, t.shadow_md_offset)
-        .on_press(|_s: &mut ForgeAppState| {})
+        .role("menu")
+        .modal(true, |s: &mut ForgeAppState| {
+            s.open_dropdown = None;
+        })
         .on_drawn_layout(move |s: &mut ForgeAppState, r: [f32; 4]| {
-            s.dropdown_menu_sizes.insert(id, [r[2], r[3]]);
+            s.set_dropdown_size(id, r[2], r[3]);
         })
 }
 
@@ -244,7 +318,6 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     t,
                     |s| {
                         s.open_dropdown = None;
-                        s.sync_popover_open = false;
                         s.pull_rebase();
                     },
                 ))
@@ -257,8 +330,24 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     t,
                     |s| {
                         s.open_dropdown = None;
-                        s.sync_popover_open = false;
-                        s.force_push_lease();
+                        if s.prefs.confirm_force_push {
+                            let br = if s.current_branch.is_empty() {
+                                s.i18n.t(s.locale, "app.status.activeFallbackBranch").to_string()
+                            } else {
+                                s.current_branch.clone()
+                            };
+                            s.confirm_title = s.i18n.t(s.locale, "app.status.forcePushTitle").into();
+                            s.confirm_message = s.i18n.t_with(
+                                s.locale,
+                                "app.status.forcePushMsg",
+                                &[("branch", &br)],
+                            );
+                            s.confirm_target = br;
+                            s.confirm_action = ConfirmAction::ForcePush;
+                            s.active_modal = Some(ModalKind::Confirm);
+                        } else {
+                            s.force_push_lease();
+                        }
                     },
                 ));
             if has_upstream_remote {
@@ -271,7 +360,6 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     t,
                     |s| {
                         s.open_dropdown = None;
-                        s.sync_popover_open = false;
                         s.sync_fork_upstream();
                     },
                 ));
@@ -283,8 +371,9 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 let mut left = row()
                     .gap(8.0)
                     .items_center()
-                    .child(avatar_badge(
-                        &acc.login.chars().next().unwrap_or('?').to_uppercase().to_string(),
+                    .child(avatar_chip(
+                        &acc.login,
+                        s.account_avatars.get(&acc.id),
                         18.0,
                         false,
                         t,
@@ -319,6 +408,10 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 None
             };
 
+            let mod_lbl = primary_modifier_label();
+            let open_sc = format!("{mod_lbl}+O");
+            let palette_sc = format!("{mod_lbl}+K");
+            let term_sc = format!("{mod_lbl}+`");
             let mut menu = col()
                 .key("tools-popover-menu")
                 .w(280.0)
@@ -327,7 +420,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
-                .child(popover_item("menu-open-repo", s.i18n.t(s.locale, "app.menu.openRepo"), Some("Ctrl+O"), false, false, t, |s| {
+                .child(popover_item("menu-open-repo", s.i18n.t(s.locale, "app.menu.openRepo"), Some(&open_sc), false, false, t, |s| {
                     s.open_open_repo_modal();
                 }))
                 .child(popover_item("menu-clone-repo", s.i18n.t(s.locale, "app.menu.cloneUrl"), None, false, false, t, |s| {
@@ -362,11 +455,11 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
 
             menu = menu
                 .child(popover_divider(t))
-                .child(popover_item("menu-palette", s.i18n.t(s.locale, "palette.title"), Some("Ctrl+K"), false, false, t, |s| {
+                .child(popover_item("menu-palette", s.i18n.t(s.locale, "palette.title"), Some(&palette_sc), false, false, t, |s| {
                     s.open_dropdown = None;
                     s.command_palette_open = true;
                 }))
-                .child(popover_item("menu-terminal", s.i18n.t(s.locale, "terminal.toggleCommand"), Some("Ctrl+`"), false, !has_repo, t, |s| {
+                .child(popover_item("menu-terminal", s.i18n.t(s.locale, "terminal.toggleCommand"), Some(&term_sc), false, !has_repo, t, |s| {
                     s.open_dropdown = None;
                     s.terminal_open = !s.terminal_open;
                 }))
@@ -439,8 +532,10 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                                     el().size(1.0, 1.0)
                                 }),
                         ),
-                )
-                .child(popover_item("menu-settings", s.i18n.t(s.locale, "app.menu.settings"), None, false, false, t, |s| {
+                );
+            let settings_sc = format!("{mod_lbl}+,");
+            menu = menu
+                .child(popover_item("menu-settings", s.i18n.t(s.locale, "app.menu.settings"), Some(&settings_sc), false, false, t, |s| {
                     s.open_settings_modal(SettingsTab::Git);
                 }));
 
@@ -512,19 +607,28 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                             "ws-toggle-file",
                             s.i18n.t(s.locale, "workspaceSettings.panelFile"),
                             s.show_file_panel,
-                            |s| s.show_file_panel = !s.show_file_panel,
+                            |s| {
+                                s.show_file_panel = !s.show_file_panel;
+                                s.persist_prefs();
+                            },
                         ))
                         .child(panel_row(
                             "ws-toggle-commit",
                             s.i18n.t(s.locale, "workspaceSettings.panelCommit"),
                             s.show_commit_panel,
-                            |s| s.show_commit_panel = !s.show_commit_panel,
+                            |s| {
+                                s.show_commit_panel = !s.show_commit_panel;
+                                s.persist_prefs();
+                            },
                         ))
                         .child(panel_row(
                             "ws-toggle-diff",
                             s.i18n.t(s.locale, "workspaceSettings.panelDiff"),
                             s.show_diff_panel,
-                            |s| s.show_diff_panel = !s.show_diff_panel,
+                            |s| {
+                                s.show_diff_panel = !s.show_diff_panel;
+                                s.persist_prefs();
+                            },
                         )),
                 )
                 .child(
@@ -643,21 +747,29 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
-                .child(
-                    el().w_full()
-                        .px(8.0)
-                        .py(5.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
+                .child(input_box(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .items_center()
+                        .pl(8.0)
+                        .gap(4.0)
+                        .child(icon(Icon::Search, 12.0, t.text_muted))
                         .child(
-                            text_input(&s.dropdown_search_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("hb-search-input")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "history.branchFilterSearch"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit),
+                            forge_text_input(
+                                &s.dropdown_search_edit,
+                                "hb-search-input",
+                                s.i18n.t(s.locale, "history.branchFilterSearch"),
+                                12.0,
+                                t,
+                            )
+                            .autofocus()
+                            .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit)
+                            .grow(1.0),
                         ),
-                )
+                    false,
+                    t,
+                ))
                 .child(col().w_full().max_h(260.0).scroll(ScrollSpec::default()).child(list));
             (AnchorAlign::Left, 290.0, 340.0, wrap_menu_panel(id, menu, t))
         }
@@ -683,18 +795,50 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     continue;
                 }
                 let tag_name = tag.clone();
+                let tag_del = tag.clone();
                 let active = s.history_selected_tag.as_deref() == Some(tag_name.as_str());
-                list = list.child(popover_check_item(
-                    format!("ht-item-{idx}"),
-                    tag,
-                    None,
-                    active,
-                    t,
-                    move |s: &mut ForgeAppState| {
-                        s.history_selected_tag = Some(tag_name.clone());
-                        s.open_dropdown = None;
-                    },
-                ));
+                list = list.child(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(4.0)
+                        .items_center()
+                        .child(
+                            el().min_w(0.0).grow(1.0).shrink().child(popover_check_item(
+                                format!("ht-item-{idx}"),
+                                tag,
+                                None,
+                                active,
+                                t,
+                                move |s: &mut ForgeAppState| {
+                                    s.history_selected_tag = Some(tag_name.clone());
+                                    s.open_dropdown = None;
+                                },
+                            )),
+                        )
+                        .child(
+                            el().key(format!("ht-del-{idx}"))
+                                .size(22.0, 22.0)
+                                .center()
+                                .shrink_by(0.0)
+                                .radius(t.radius_sm)
+                                .hover_fill(c(t.danger_bg))
+                                .cursor(Cursor::Pointer)
+                                .on_press(move |s: &mut ForgeAppState| {
+                                    s.open_dropdown = None;
+                                    s.confirm_title = s.i18n.t(s.locale, "app.status.deleteTagTitle").into();
+                                    s.confirm_message = s.i18n.t_with(
+                                        s.locale,
+                                        "app.status.deleteTagMsg",
+                                        &[("name", &tag_del)],
+                                    );
+                                    s.confirm_target = tag_del.clone();
+                                    s.confirm_action = ConfirmAction::DeleteTag;
+                                    s.active_modal = Some(ModalKind::Confirm);
+                                })
+                                .child(icon(Icon::Close, 10.0, t.text_muted)),
+                        ),
+                );
             }
             let menu = col()
                 .key("history-tag-filter-popover")
@@ -705,49 +849,144 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
-                .child(
-                    el().w_full()
-                        .px(8.0)
-                        .py(5.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
+                .child(input_box(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .items_center()
+                        .pl(8.0)
+                        .gap(4.0)
+                        .child(icon(Icon::Search, 12.0, t.text_muted))
                         .child(
-                            text_input(&s.dropdown_search_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("ht-search-input")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "history.tagSearchPlaceholder"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit),
+                            forge_text_input(
+                                &s.dropdown_search_edit,
+                                "ht-search-input",
+                                s.i18n.t(s.locale, "history.tagSearchPlaceholder"),
+                                12.0,
+                                t,
+                            )
+                            .autofocus()
+                            .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit)
+                            .grow(1.0),
                         ),
-                )
+                    false,
+                    t,
+                ))
                 .child(col().w_full().max_h(210.0).scroll(ScrollSpec::default()).child(list));
             (AnchorAlign::Left, 250.0, 290.0, wrap_menu_panel(id, menu, t))
         }
         DropdownId::HistoryColSettings => {
+            let mut order_rows = col().w_full().gap(4.0);
+            for (i, col_id) in s.history_column_order.iter().enumerate() {
+                if *col_id == "graph" || *col_id == "commit" {
+                    continue;
+                }
+                let label = match col_id.as_str() {
+                    "changes" => s.i18n.t(s.locale, "history.colChanges"),
+                    "author" => s.i18n.t(s.locale, "history.colAuthor"),
+                    "sha" => s.i18n.t(s.locale, "history.colSha"),
+                    _ => s.i18n.t(s.locale, "history.colDateTime"),
+                };
+                order_rows = order_rows.child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .child(text(label).font(type_::LABEL).color(c(t.text_secondary)))
+                        .child(
+                            row()
+                                .gap(4.0)
+                                .child(
+                                    el().key(format!("col-up-{i}"))
+                                        .size(22.0, 20.0)
+                                        .center()
+                                        .radius(t.radius_sm)
+                                        .fill(c(t.surface))
+                                        .hover_fill(c(t.bg_hover))
+                                        .border(1.0, c(t.border_muted))
+                                        .cursor(Cursor::Pointer)
+                                        .on_press(move |s: &mut ForgeAppState| {
+                                            if i > 2 && i < s.history_column_order.len() {
+                                                s.history_column_order.swap(i, i - 1);
+                                                s.persist_prefs();
+                                            }
+                                        })
+                                        .child(icon(Icon::ChevronUp, 11.0, t.text)),
+                                )
+                                .child(
+                                    el().key(format!("col-dn-{i}"))
+                                        .size(22.0, 20.0)
+                                        .center()
+                                        .radius(t.radius_sm)
+                                        .fill(c(t.surface))
+                                        .hover_fill(c(t.bg_hover))
+                                        .border(1.0, c(t.border_muted))
+                                        .cursor(Cursor::Pointer)
+                                        .on_press(move |s: &mut ForgeAppState| {
+                                            if i + 1 < s.history_column_order.len() {
+                                                s.history_column_order.swap(i, i + 1);
+                                                s.persist_prefs();
+                                            }
+                                        })
+                                        .child(icon(Icon::ChevronDown, 11.0, t.text)),
+                                ),
+                        ),
+                );
+            }
             let menu = col()
                 .key("history-col-settings-popover")
-                .w(252.0)
+                .w(260.0)
                 .padding(10.0)
                 .gap(6.0)
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
                 .child(text(s.i18n.t(s.locale, "history.columnVisibility")).font(type_::LABEL).color(c(t.text_muted)))
-                .child(checkbox_row("hc-changes", s.i18n.t(s.locale, "history.colChanges"), s.history_show_changes, t, |s| s.history_show_changes = !s.history_show_changes))
-                .child(checkbox_row("hc-author", s.i18n.t(s.locale, "history.colAuthor"), s.history_show_author, t, |s| s.history_show_author = !s.history_show_author))
-                .child(checkbox_row("hc-sha", s.i18n.t(s.locale, "history.colSha"), s.history_show_sha, t, |s| s.history_show_sha = !s.history_show_sha))
-                .child(checkbox_row("hc-date", s.i18n.t(s.locale, "history.colDateTime"), s.history_show_date, t, |s| s.history_show_date = !s.history_show_date))
+                .child(checkbox_row("hc-changes", s.i18n.t(s.locale, "history.colChanges"), s.history_show_changes, t, |s| {
+                    s.history_show_changes = !s.history_show_changes;
+                    s.persist_prefs();
+                }))
+                .child(checkbox_row("hc-author", s.i18n.t(s.locale, "history.colAuthor"), s.history_show_author, t, |s| {
+                    s.history_show_author = !s.history_show_author;
+                    s.persist_prefs();
+                }))
+                .child(checkbox_row("hc-sha", s.i18n.t(s.locale, "history.colSha"), s.history_show_sha, t, |s| {
+                    s.history_show_sha = !s.history_show_sha;
+                    s.persist_prefs();
+                }))
+                .child(checkbox_row("hc-date", s.i18n.t(s.locale, "history.colDateTime"), s.history_show_date, t, |s| {
+                    s.history_show_date = !s.history_show_date;
+                    s.persist_prefs();
+                }))
+                .child(popover_divider(t))
+                .child(text("Column Order").font(type_::LABEL).color(c(t.text_muted)))
+                .child(order_rows)
                 .child(popover_divider(t))
                 .child(text(s.i18n.t(s.locale, "history.rowDensity")).font(type_::LABEL).color(c(t.text_muted)))
-                .child(radio_row("hc-dens-comf", "Comfortable", s.row_density == RowDensity::Comfortable, t, |s| s.row_density = RowDensity::Comfortable))
-                .child(radio_row("hc-dens-comp", "Compact", s.row_density == RowDensity::Compact, t, |s| s.row_density = RowDensity::Compact))
-                .child(radio_row("hc-dens-dens", "Dense", s.row_density == RowDensity::Dense, t, |s| s.row_density = RowDensity::Dense))
+                .child(radio_row("hc-dens-comf", "Comfortable", s.row_density == RowDensity::Comfortable, t, |s| {
+                    s.row_density = RowDensity::Comfortable;
+                    s.persist_prefs();
+                }))
+                .child(radio_row("hc-dens-comp", "Compact", s.row_density == RowDensity::Compact, t, |s| {
+                    s.row_density = RowDensity::Compact;
+                    s.persist_prefs();
+                }))
+                .child(radio_row("hc-dens-dens", "Dense", s.row_density == RowDensity::Dense, t, |s| {
+                    s.row_density = RowDensity::Dense;
+                    s.persist_prefs();
+                }))
                 .child(popover_divider(t))
                 .child(text(s.i18n.t(s.locale, "history.dateFormat")).font(type_::LABEL).color(c(t.text_muted)))
-                .child(radio_row("hc-fmt-rel", s.i18n.t(s.locale, "history.dateRelative"), s.history_date_relative, t, |s| s.history_date_relative = true))
-                .child(radio_row("hc-fmt-abs", s.i18n.t(s.locale, "history.dateAbsolute"), !s.history_date_relative, t, |s| s.history_date_relative = false));
+                .child(radio_row("hc-fmt-rel", s.i18n.t(s.locale, "history.dateRelative"), s.history_date_relative, t, |s| {
+                    s.history_date_relative = true;
+                    s.persist_prefs();
+                }))
+                .child(radio_row("hc-fmt-abs", s.i18n.t(s.locale, "history.dateAbsolute"), !s.history_date_relative, t, |s| {
+                    s.history_date_relative = false;
+                    s.persist_prefs();
+                }));
 
-            (AnchorAlign::Right, 252.0, 360.0, wrap_menu_panel(id, menu, t))
+            (AnchorAlign::Right, 260.0, 460.0, wrap_menu_panel(id, menu, t))
         }
         DropdownId::CompareBase | DropdownId::CompareTarget => {
             let is_base = id == DropdownId::CompareBase;
@@ -797,21 +1036,29 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
-                .child(
-                    el().w_full()
-                        .px(8.0)
-                        .py(5.0)
-                        .radius(t.radius_sm)
-                        .fill(c(t.bg_input))
-                        .border(t.control_border_width, c(t.border))
+                .child(input_box(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .items_center()
+                        .pl(8.0)
+                        .gap(4.0)
+                        .child(icon(Icon::Search, 12.0, t.text_muted))
                         .child(
-                            text_input(&s.dropdown_search_edit, rune::TextStyle::new(12.0, 400.0))
-                                .key("cmp-ref-search")
-                                .single_line()
-                                .placeholder(s.i18n.t(s.locale, "compareModal.searchRefPlaceholder"), c(t.text_muted))
-                                .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit),
+                            forge_text_input(
+                                &s.dropdown_search_edit,
+                                "cmp-ref-search",
+                                s.i18n.t(s.locale, "compareModal.searchRefPlaceholder"),
+                                12.0,
+                                t,
+                            )
+                            .autofocus()
+                            .on_edit(|s: &mut ForgeAppState| &mut s.dropdown_search_edit)
+                            .grow(1.0),
                         ),
-                )
+                    false,
+                    t,
+                ))
                 .child(col().w_full().max_h(210.0).scroll(ScrollSpec::default()).child(list));
             (AnchorAlign::Left, 268.0, 290.0, wrap_menu_panel(id, menu, t))
         }
@@ -819,7 +1066,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
             let mut list = col().gap(2.0).w_full();
             for (idx, b) in s.branches.iter().enumerate() {
                 let b_owned = b.clone();
-                let active = s.modal_input_1 == b_owned;
+                let active = s.modal_input_1_edit.text == b_owned;
                 list = list.child(popover_check_item(
                     format!("pm-branch-{idx}"),
                     b,
@@ -827,7 +1074,6 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     active,
                     t,
                     move |s: &mut ForgeAppState| {
-                        s.modal_input_1 = b_owned.clone();
                         set_text_edit(&mut s.modal_input_1_edit, &b_owned);
                         s.open_dropdown = None;
                     },
@@ -872,115 +1118,53 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .child(list);
             (AnchorAlign::Left, 180.0, 280.0, wrap_menu_panel(id, menu, t))
         }
-        DropdownId::EmojiPicker | DropdownId::CommitAutocomplete => {
-            let is_auto = id == DropdownId::CommitAutocomplete;
-            let kind = s.autocomplete_kind.unwrap_or("emoji");
-            let q = if is_auto {
-                s.autocomplete_query.clone()
-            } else {
-                String::new()
-            };
-
+        DropdownId::CommitAutocomplete => {
+            let q = s.autocomplete_query.clone();
             let mut list = col().gap(2.0).w_full();
-            if kind == "issue" && is_auto {
-                let mut hits = 0usize;
-                for (i, iss) in s.issues.iter().enumerate() {
-                    if !q.is_empty()
-                        && !iss.number.to_string().contains(&q)
-                        && !iss.title.to_ascii_lowercase().contains(&q)
-                    {
-                        continue;
-                    }
-                    hits += 1;
-                    let num_str = format!("#{}", iss.number);
-                    let target = s.autocomplete_target;
-                    list = list.child(popover_item(
-                        format!("ac-issue-{i}"),
-                        &format!("#{} {}", iss.number, iss.title),
-                        None,
-                        false,
-                        false,
-                        t,
-                        move |s| {
-                            if target == "description" {
-                                if let Some(pos) = s.commit_body_edit.text.rfind('#') {
-                                    let mut next = s.commit_body_edit.text[..pos].to_string();
-                                    next.push_str(&format!("{num_str} "));
-                                    set_text_edit(&mut s.commit_body_edit, &next);
-                                }
-                            } else if let Some(pos) = s.commit_summary_edit.text.rfind('#') {
-                                let mut next = s.commit_summary_edit.text[..pos].to_string();
-                                next.push_str(&format!("{num_str} "));
-                                set_text_edit(&mut s.commit_summary_edit, &next);
-                            }
-                            s.autocomplete_kind = None;
-                            s.open_dropdown = None;
-                        },
-                    ));
+            let mut hits = 0usize;
+            for (i, iss) in s.issues.iter().enumerate() {
+                if !q.is_empty()
+                    && !iss.number.to_string().contains(&q)
+                    && !iss.title.to_ascii_lowercase().contains(&q)
+                {
+                    continue;
                 }
-                if hits == 0 {
-                    list = list.child(
-                        text(s.i18n.t(s.locale, "hgModal.noOpenIssues"))
-                            .font(type_::LABEL)
-                            .color(c(t.text_muted)),
-                    );
-                }
-            } else {
-                let emojis = [
-                    (":sparkles:", "✨", "New feature"),
-                    (":bug:", "🐛", "Bug fix"),
-                    (":memo:", "📝", "Documentation"),
-                    (":art:", "🎨", "Formatting / UI"),
-                    (":recycle:", "♻️", "Refactor"),
-                    (":zap:", "⚡", "Performance"),
-                    (":tada:", "🎉", "Initial / Milestone"),
-                    (":rocket:", "🚀", "Release / Deploy"),
-                    (":wrench:", "🔧", "Tooling / Config"),
-                    (":fire:", "🔥", "Remove code / files"),
-                    (":white_check_mark:", "✅", "Tests"),
-                    (":lock:", "🔒", "Security"),
-                ];
+                hits += 1;
+                let num_str = format!("#{}", iss.number);
                 let target = s.autocomplete_target;
-                for (i, (code, em, desc)) in emojis.iter().enumerate() {
-                    if !q.is_empty()
-                        && !code.to_ascii_lowercase().contains(&q)
-                        && !desc.to_ascii_lowercase().contains(&q)
-                    {
-                        continue;
-                    }
-                    let em_s = em.to_string();
-                    list = list.child(popover_item(
-                        format!("emoji-opt-{i}"),
-                        &format!("{em}  {desc}"),
-                        Some(code),
-                        false,
-                        false,
-                        t,
-                        move |s| {
-                            if is_auto {
-                                if target == "description" {
-                                    if let Some(pos) = s.commit_body_edit.text.rfind(':') {
-                                        let mut next = s.commit_body_edit.text[..pos].to_string();
-                                        next.push_str(&format!("{em_s} "));
-                                        set_text_edit(&mut s.commit_body_edit, &next);
-                                    }
-                                } else if let Some(pos) = s.commit_summary_edit.text.rfind(':') {
-                                    let mut next = s.commit_summary_edit.text[..pos].to_string();
-                                    next.push_str(&format!("{em_s} "));
-                                    set_text_edit(&mut s.commit_summary_edit, &next);
-                                }
-                            } else {
-                                let cur = s.commit_summary_edit.text.clone();
-                                set_text_edit(&mut s.commit_summary_edit, &format!("{em_s} {cur}"));
+                list = list.child(popover_item(
+                    format!("ac-issue-{i}"),
+                    &format!("#{} {}", iss.number, iss.title),
+                    None,
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        if target == "description" {
+                            if let Some(pos) = s.commit_body_edit.text.rfind('#') {
+                                let mut next = s.commit_body_edit.text[..pos].to_string();
+                                next.push_str(&format!("{num_str} "));
+                                set_text_edit(&mut s.commit_body_edit, &next);
                             }
-                            s.autocomplete_kind = None;
-                            s.open_dropdown = None;
-                        },
-                    ));
-                }
+                        } else if let Some(pos) = s.commit_summary_edit.text.rfind('#') {
+                            let mut next = s.commit_summary_edit.text[..pos].to_string();
+                            next.push_str(&format!("{num_str} "));
+                            set_text_edit(&mut s.commit_summary_edit, &next);
+                        }
+                        s.autocomplete_kind = None;
+                        s.open_dropdown = None;
+                    },
+                ));
+            }
+            if hits == 0 {
+                list = list.child(
+                    text(s.i18n.t(s.locale, "hgModal.noOpenIssues"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted)),
+                );
             }
             let menu = col()
-                .key("emoji-picker-popover")
+                .key("commit-autocomplete-popover")
                 .w(290.0)
                 .max_h(260.0)
                 .padding(6.0)
@@ -997,14 +1181,15 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
             for (idx, rp) in s.prefs.recent_repos.iter().enumerate() {
                 let path = rp.clone();
                 let active = path == s.repo_path;
-                let name = std::path::Path::new(&path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&path)
-                    .to_string();
+                let (name, folder_opt) = s.repo_display_with_folder(&path);
+                let disp = if let Some(f) = folder_opt {
+                    format!("{name} ({f})")
+                } else {
+                    name
+                };
                 list = list.child(popover_check_item(
                     format!("repo-pick-{idx}"),
-                    &name,
+                    &disp,
                     None,
                     active,
                     t,
@@ -1014,10 +1199,11 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     },
                 ));
             }
+            let open_sc = format!("{}+O", primary_modifier_label());
             list = list.child(popover_divider(t)).child(popover_item(
                 "repo-pick-open-modal",
                 s.i18n.t(s.locale, "app.menu.openRepo"),
-                Some("Ctrl+O"),
+                Some(&open_sc),
                 false,
                 false,
                 t,
@@ -1076,17 +1262,12 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
             .h_full()
             .on_escape(|s: &mut ForgeAppState, _tx| {
                 s.open_dropdown = None;
-                s.sync_popover_open = false;
             })
             .child(
                 el().key("floating-dropdown-backdrop")
                     .absolute(0.0, 0.0)
                     .w_full()
-                    .h_full()
-                    .on_press(|s: &mut ForgeAppState| {
-                        s.open_dropdown = None;
-                        s.sync_popover_open = false;
-                    }),
+                    .h_full(),
             )
             .child(panel.absolute(x, y)),
     )

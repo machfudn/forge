@@ -77,6 +77,76 @@ pub fn open_file_context_menu(s: &mut ForgeAppState, path: &str, staged: bool, i
     };
 }
 
+pub fn open_diff_context_menu(s: &mut ForgeAppState, path: &str, x: f32, y: f32) {
+    let items = vec![
+        ContextMenuItem::Action {
+            id: "diff_toggle_wrap".into(),
+            label: s.i18n.t(
+                s.locale,
+                if s.diff_wrap { "ctx.diff.unwrapLines" } else { "ctx.diff.wrapLines" },
+            ).into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "diff_toggle_ws".into(),
+            label: s.i18n.t(
+                s.locale,
+                if s.ignore_whitespace { "ctx.diff.showWhitespace" } else { "ctx.diff.ignoreWhitespace" },
+            ).into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Separator,
+        ContextMenuItem::Action {
+            id: "file_copy_path".into(),
+            label: s.i18n.t(s.locale, "ctx.common.copyFilePath").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "file_copy_rel_path".into(),
+            label: s.i18n.t(s.locale, "ctx.common.copyRelativePath").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "file_reveal".into(),
+            label: s.i18n.t(s.locale, "ctx.common.revealInFileManager").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "file_open_editor".into(),
+            label: s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &s.prefs.external_editor)]),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Separator,
+        ContextMenuItem::Action {
+            id: "file_gitignore".into(),
+            label: s.i18n.t(s.locale, "ctx.diff.addToGitignore").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+    ];
+    s.context_menu = ContextMenuState {
+        open: true,
+        target_label: path.to_string(),
+        target: ContextTarget::File(path.to_string()),
+        x,
+        y,
+        items,
+    };
+}
+
 pub fn open_repo_header_context_menu(s: &mut ForgeAppState, x: f32, y: f32) {
     let items = vec![
         ContextMenuItem::Action {
@@ -162,6 +232,42 @@ pub fn open_branch_header_context_menu(s: &mut ForgeAppState, x: f32, y: f32) {
     };
 }
 
+pub fn open_tag_context_menu(s: &mut ForgeAppState, tag_name: &str, x: f32, y: f32) {
+    let items = vec![
+        ContextMenuItem::Action {
+            id: "tag_copy_name".into(),
+            label: s.i18n.t(s.locale, "ctx.tag.copyName").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "tag_rename".into(),
+            label: s.i18n.t(s.locale, "ctx.tag.renameTag").into(),
+            shortcut: None,
+            danger: false,
+            disabled: false,
+        },
+        ContextMenuItem::Action {
+            id: "tag_delete".into(),
+            label: s
+                .i18n
+                .t_with(s.locale, "ctx.tag.deleteTag", &[("tag", tag_name)]),
+            shortcut: None,
+            danger: true,
+            disabled: false,
+        },
+    ];
+    s.context_menu = ContextMenuState {
+        open: true,
+        target_label: tag_name.to_string(),
+        target: ContextTarget::Branch(format!("tag:{tag_name}")),
+        x,
+        y,
+        items,
+    };
+}
+
 pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &str, is_pushed: bool, x: f32, y: f32) {
     let items = vec![
         ContextMenuItem::Action {
@@ -173,7 +279,7 @@ pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &st
         },
         ContextMenuItem::Action {
             id: "commit_reword".into(),
-            label: s.i18n.t(s.locale, "hgModal.titleReword").into(),
+            label: s.i18n.t(s.locale, "rewordModal.title").into(),
             shortcut: None,
             danger: false,
             disabled: is_pushed,
@@ -240,7 +346,7 @@ pub fn open_commit_context_menu(s: &mut ForgeAppState, sha: &str, short_sha: &st
     };
 }
 
-fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
+fn execute_context_action(s: &mut ForgeAppState, action_id: &str, tx: &mut rune::Tx) {
     let target = s.context_menu.target.clone();
     s.context_menu.open = false;
 
@@ -252,11 +358,21 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
             s.open_conflict_editor(&path);
         }
         (ContextTarget::File(path), "file_discard") => {
-            s.confirm_title = s.i18n.t(s.locale, "app.status.discardFileTitle").into();
-            s.confirm_message = s.i18n.t_with(s.locale, "app.status.discardFileMsg", &[("path", &path)]);
-            s.confirm_target = path;
-            s.confirm_action = ConfirmAction::DiscardFile;
-            s.active_modal = Some(ModalKind::Confirm);
+            if s.prefs.confirm_discard {
+                s.confirm_title = s.i18n.t(s.locale, "app.status.discardFileTitle").into();
+                s.confirm_message = s.i18n.t_with(s.locale, "app.status.discardFileMsg", &[("path", &path)]);
+                s.confirm_target = path;
+                s.confirm_action = ConfirmAction::DiscardFile;
+                s.active_modal = Some(ModalKind::Confirm);
+            } else {
+                match forge_core::git::discard_changes(&s.repo_path, &path) {
+                    Ok(_) => {
+                        s.refresh_repo();
+                        s.set_status(format!("Discarded {path}"), false);
+                    }
+                    Err(e) => s.set_status(e, true),
+                }
+            }
         }
         (ContextTarget::File(path), "file_blame") => {
             s.open_inspect_modal(&path, InspectTab::Blame);
@@ -276,7 +392,33 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
         }
         (ContextTarget::File(path), "file_open_editor") => {
             let full = std::path::Path::new(&s.repo_path).join(&path);
-            let _ = crate::platform::open_external(&full.to_string_lossy());
+            let ed = s.prefs.external_editor.trim().to_string();
+            let ed_opt = if ed.is_empty() || ed == "system" { None } else { Some(ed.as_str()) };
+            if let Err(e) = forge_core::system::open_in_editor(&full.to_string_lossy(), ed_opt) {
+                s.set_status(e, true);
+            }
+        }
+        (ContextTarget::File(path), "file_copy_path") => {
+            let full = std::path::Path::new(&s.repo_path).join(&path);
+            tx.copy(full.to_string_lossy().to_string());
+            s.set_status(format!("Copied: {}", full.display()), false);
+        }
+        (ContextTarget::File(path), "file_copy_rel_path") => {
+            tx.copy(path.clone());
+            s.set_status(format!("Copied: {path}"), false);
+        }
+        (ContextTarget::File(path), "file_reveal") => {
+            let full = std::path::Path::new(&s.repo_path).join(&path);
+            if let Err(e) = forge_core::system::open_in_file_manager(&full.to_string_lossy()) {
+                s.set_status(e, true);
+            }
+        }
+        (ContextTarget::File(_), "diff_toggle_wrap") => {
+            s.diff_wrap = !s.diff_wrap;
+        }
+        (ContextTarget::File(path), "diff_toggle_ws") => {
+            s.ignore_whitespace = !s.ignore_whitespace;
+            s.load_file_diff(&path);
         }
         (ContextTarget::Commit(sha), "commit_cherry_pick") => {
             match forge_core::git::cherry_pick(&s.repo_path, &sha) {
@@ -346,6 +488,7 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
             s.open_compare_modal(Some(&sha), Some("HEAD"));
         }
         (ContextTarget::Commit(sha), "commit_copy_sha") => {
+            tx.copy(sha.clone());
             let msg = s.i18n.t_with(s.locale, "ctx.status.copiedSha", &[("sha", &sha)]);
             s.set_status(msg, false);
         }
@@ -356,10 +499,33 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str) {
             s.open_remotes_modal();
         }
         (ContextTarget::Repo, "repo_reveal") => {
-            let _ = crate::platform::open_external(&s.repo_path);
+            if let Err(e) = forge_core::system::open_in_file_manager(&s.repo_path) {
+                s.set_status(e, true);
+            }
         }
         (ContextTarget::Repo, "repo_refresh") => {
             s.refresh_repo();
+        }
+        (ContextTarget::Branch(b), "tag_copy_name") => {
+            if let Some(tag) = b.strip_prefix("tag:") {
+                tx.copy(tag.to_string());
+                let msg = s.i18n.t_with(s.locale, "ctx.status.copiedTag", &[("tag", tag)]);
+                s.set_status(msg, false);
+            }
+        }
+        (ContextTarget::Branch(b), "tag_rename") => {
+            if let Some(tag) = b.strip_prefix("tag:") {
+                s.open_rename_tag_modal(tag);
+            }
+        }
+        (ContextTarget::Branch(b), "tag_delete") => {
+            if let Some(tag) = b.strip_prefix("tag:") {
+                s.confirm_title = s.i18n.t(s.locale, "app.status.deleteTagTitle").into();
+                s.confirm_message = s.i18n.t_with(s.locale, "app.status.deleteTagMsg", &[("name", tag)]);
+                s.confirm_target = tag.to_string();
+                s.confirm_action = ConfirmAction::DeleteTag;
+                s.active_modal = Some(ModalKind::Confirm);
+            }
         }
         (ContextTarget::Branch(_), "branch_open") => {
             s.active_modal = Some(ModalKind::Branch);
@@ -388,10 +554,11 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
     let mut list = col().w_full().gap(2.0);
     if !s.context_menu.target_label.is_empty() {
         list = list.child(
-            el().w_full().px(8.0).py(4.0).child(
+            el().w_full().min_w(0.0).px(8.0).py(4.0).child(
                 text(s.context_menu.target_label.clone())
                     .font(type_::LABEL)
-                    .color(c(t.text_muted)),
+                    .color(c(t.text_muted))
+                    .truncate(),
             ),
         );
     }
@@ -438,7 +605,9 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
                     btn = btn
                         .hover_fill(if *danger { c(t.danger_bg) } else { c(t.bg_hover) })
                         .cursor(Cursor::Pointer)
-                        .on_press(move |s: &mut ForgeAppState| execute_context_action(s, &id_owned));
+                        .on_press(move |s: &mut ForgeAppState, tx: &mut rune::Tx| {
+                            execute_context_action(s, &id_owned, tx)
+                        });
                 }
                 list = list.child(btn.child(r));
             }
@@ -447,6 +616,8 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
 
     let menu_box = with_shadow(
         el().key("context-menu")
+            .role("menu")
+            .modal(true, |s: &mut ForgeAppState| s.context_menu.open = false)
             .absolute(x, y)
             .w(menu_w)
             .padding(6.0)
@@ -456,7 +627,6 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
         t,
         t.shadow_md_offset,
     )
-        .on_press(|_s: &mut ForgeAppState| {})
         .child(list);
 
     el().key("context-menu-overlay")
@@ -468,8 +638,7 @@ pub fn context_menu_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
             el().key("context-menu-backdrop")
                 .absolute(0.0, 0.0)
                 .w_full()
-                .h_full()
-                .on_press(|s: &mut ForgeAppState| s.context_menu.open = false),
+                .h_full(),
         )
         .child(menu_box)
 }
