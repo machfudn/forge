@@ -10,6 +10,7 @@ pub enum GitErrorKind {
     SecretDetected,
     NetworkError,
     DirtyWorkingTree,
+    HashAlgorithmMismatch,
     Unknown,
 }
 
@@ -46,6 +47,10 @@ pub fn parse_git_error(raw: &str) -> GitErrorKind {
         GitErrorKind::NetworkError
     } else if lower.contains("your local changes") || lower.contains("would be overwritten") {
         GitErrorKind::DirtyWorkingTree
+    } else if lower.contains("does not support this repository's hash algorithm")
+        || lower.contains("incompatible object format")
+    {
+        GitErrorKind::HashAlgorithmMismatch
     } else {
         GitErrorKind::Unknown
     }
@@ -102,6 +107,12 @@ pub fn localize_git_error(raw: &str, locale: Locale) -> ParsedGitError {
         (GitErrorKind::DirtyWorkingTree, Locale::Id) => {
             "Working tree memiliki perubahan yang belum di-commit dan akan tertimpa."
         }
+        (GitErrorKind::HashAlgorithmMismatch, Locale::En) => {
+            "Remote does not support this repository's hash algorithm (SHA-256). Most remotes (e.g. GitHub) only support SHA-1."
+        }
+        (GitErrorKind::HashAlgorithmMismatch, Locale::Id) => {
+            "Remote tidak mendukung algoritma hash repositori ini (SHA-256). Sebagian besar remote (misalnya GitHub) hanya mendukung SHA-1."
+        }
         (GitErrorKind::Unknown, _) => raw,
     };
 
@@ -121,5 +132,12 @@ mod tests {
         let err = localize_git_error("error: failed to push some refs (non-fast-forward)", Locale::Id);
         assert_eq!(err.kind, GitErrorKind::NonFastForward);
         assert!(err.localized.contains("pull atau rebase"));
+
+        let hash_err = localize_git_error(
+            "fatal: the receiving end does not support this repository's hash algorithm",
+            Locale::Id,
+        );
+        assert_eq!(hash_err.kind, GitErrorKind::HashAlgorithmMismatch);
+        assert!(hash_err.localized.contains("SHA-256"));
     }
 }

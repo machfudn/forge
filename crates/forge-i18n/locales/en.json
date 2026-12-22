@@ -14,8 +14,8 @@
     "loading": "Loading...",
     "refresh": "Refresh",
     "clear": "Clear",
-    "tauriPickerFolder": "Native folder picker is only available in the Tauri desktop app.",
-    "tauriPickerFile": "Native file picker is only available in the Tauri desktop app."
+    "tauriPickerFolder": "Native folder picker is only available in the desktop app.",
+    "tauriPickerFile": "Native file picker is only available in the desktop app."
   },
   "app": {
     "ready": "Ready",
@@ -320,8 +320,7 @@
     "editConflictBtn": "Edit",
     "discardFileTitle": "Discard changes to {path}",
     "discardFileAria": "Discard changes {path}",
-    "chooseEmojiAria": "Choose Emoji",
-    "chooseEmojiHeader": "CHOOSE EMOJI (:)",
+    "fileSearchPlaceholder": "Filter changed files...",
     "chooseIssueAria": "Choose Issue",
     "chooseIssueHeader": "CHOOSE ISSUE / PR (#)",
     "commitMessageTitle": "Commit message",
@@ -374,21 +373,6 @@
     "typeBuild": "Build / dependencies",
     "typeCi": "Continuous Integration",
     "typeChore": "Maintenance",
-    "emoji": {
-      "sparkles": "New feature",
-      "bug": "Bug fix",
-      "memo": "Documentation",
-      "art": "Code format / structure",
-      "recycle": "Code refactor",
-      "zap": "Performance",
-      "tada": "Release / initialization",
-      "rocket": "Deployment",
-      "wrench": "Tooling / configuration",
-      "fire": "Remove file / code",
-      "whiteCheckMark": "Testing",
-      "lock": "Security",
-      "lipstick": "Styling / UI"
-    },
     "resolveConflictBtn": "Resolve",
     "resolveConflictTitle": "Open 3-way merge conflict editor",
     "commitToolbarAria": "Commit options"
@@ -454,7 +438,8 @@
     "svgViewModeAria": "SVG view mode",
     "imagePreview": "Image Diff Preview",
     "noImageData": "No image preview data available.",
-    "noFileSelected": "No file selected"
+    "noFileSelected": "No file selected",
+    "searchPlaceholder": "Search in diff..."
   },
   "history": {
     "empty": "No commit history on this branch yet.",
@@ -617,6 +602,8 @@
     "previewChangedFiles": "Changed between branches: {count} file(s)",
     "previewOverlapWarning": "Overlap with your uncommitted files: {files}",
     "previewHint": "Hover or focus a branch to preview local commits and overlapping files.",
+    "loadingPreview": "Loading branch preview...",
+    "noOverlap": "No overlap with uncommitted local files.",
     "directSwitchTitle": "Switch directly (Ctrl+Enter)",
     "createdStatus": "Branch {name} created and checked out",
     "renameLabel": "Rename '{name}':",
@@ -801,7 +788,8 @@
       "syncedBadge": "Synced",
       "localBadge": "Local",
       "openCardHint": "Open",
-      "loadingSummary": "Checking status..."
+      "loadingSummary": "Checking status...",
+      "emptyRecent": "No recent repositories yet."
     },
     "init": {
       "dirLabel": "Directory Location",
@@ -867,7 +855,8 @@
       "requiredFields": "Remote name and URL are required.",
       "emptyUrl": "Remote URL cannot be empty.",
       "removeTitle": "Remove Remote",
-      "removeMsg": "Remove remote '{name}' from this repository? Local branches remain safe; only the remote server link is removed."
+      "removeMsg": "Remove remote '{name}' from this repository? Local branches remain safe; only the remote server link is removed.",
+      "emptyList": "No remotes configured yet."
     },
     "stash": {
       "msgAria": "New stash message",
@@ -1012,7 +1001,17 @@
       "authFailed": "Authorization failed",
       "providerLabel": "Git Hosting Provider",
       "providerHostLabel": "Server Host",
-      "providerPatGuideTitle": "Create a Personal Access Token on {provider}"
+      "providerPatGuideTitle": "Create a Personal Access Token on {provider}",
+      "serverGitlab": "GitLab",
+      "serverBitbucket": "Bitbucket",
+      "serverAzure": "Azure DevOps",
+      "enterpriseUrlPlaceholder": "gitlab.company.com or https://...",
+      "providerPatPlaceholder": "Paste {provider} Personal Access Token...",
+      "patGuideGeneric": "Create a token with API & repository read/write scopes on {provider}, then paste it below.",
+      "providerTokenGuideLink": "Open {provider} Token Page...",
+      "updateAccountTitle": "Update Token for @{login}",
+      "importGhCliBtn": "Import gh CLI",
+      "importGitCredBtn": "Import .git-credentials"
     },
     "settings": {
       "navAria": "Settings categories",
@@ -1085,6 +1084,8 @@
       "editorNotInstalledHint": "This editor was not detected on your system. Make sure it is installed or use Custom path.",
       "editorSystemNoteFolder": "Note: If using OS Default, ensure the default application supports opening project folders.",
       "customEditorRequired": "Enter a command or path for the custom editor.",
+      "editorStatusCustom": "Custom Command",
+      "editorNotSelected": "Not configured",
       "updatesSection": "Installed Build",
       "currentVersion": "Current Version",
       "checkingUpdatesBtn": "Checking...",

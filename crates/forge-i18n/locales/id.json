@@ -14,8 +14,8 @@
     "loading": "Memuat...",
     "refresh": "Segarkan",
     "clear": "Bersihkan",
-    "tauriPickerFolder": "Pemilih folder native hanya tersedia di aplikasi desktop Tauri.",
-    "tauriPickerFile": "Pemilih file native hanya tersedia di aplikasi desktop Tauri."
+    "tauriPickerFolder": "Pemilih folder native hanya tersedia di aplikasi desktop.",
+    "tauriPickerFile": "Pemilih file native hanya tersedia di aplikasi desktop."
   },
   "app": {
     "ready": "Siap",
@@ -320,8 +320,7 @@
     "editConflictBtn": "Edit",
     "discardFileTitle": "Batalkan perubahan pada {path}",
     "discardFileAria": "Batalkan perubahan {path}",
-    "chooseEmojiAria": "Pilih Emoji",
-    "chooseEmojiHeader": "PILIH EMOJI (:)",
+    "fileSearchPlaceholder": "Filter file yang berubah...",
     "chooseIssueAria": "Pilih Issue",
     "chooseIssueHeader": "PILIH ISSUE / PR (#)",
     "commitMessageTitle": "Pesan commit",
@@ -360,21 +359,6 @@
     "conventionalScopePlaceholder": "Scope, opsional",
     "conventionalBreaking": "Perubahan berisiko",
     "conventionalLivePreview": "Pratinjau",
-    "emoji": {
-      "sparkles": "Fitur baru",
-      "bug": "Perbaikan bug",
-      "memo": "Dokumentasi",
-      "art": "Format / struktur kode",
-      "recycle": "Refaktor kode",
-      "zap": "Performa",
-      "tada": "Rilis / inisialisasi",
-      "rocket": "Deploy",
-      "wrench": "Tooling / konfigurasi",
-      "fire": "Hapus file / kode",
-      "whiteCheckMark": "Pengujian / tes",
-      "lock": "Keamanan",
-      "lipstick": "Styling / UI"
-    },
     "resolveConflictBtn": "Selesaikan",
     "resolveConflictTitle": "Buka editor konflik merge 3-arah",
     "validationOver72": "Subjek melebihi batas 72 karakter",
@@ -454,7 +438,8 @@
     "svgViewModeAria": "Mode tampilan SVG",
     "imagePreview": "Pratinjau Diff Gambar",
     "noImageData": "Data pratinjau gambar tidak tersedia.",
-    "noFileSelected": "Belum ada file dipilih"
+    "noFileSelected": "Belum ada file dipilih",
+    "searchPlaceholder": "Cari di dalam diff..."
   },
   "history": {
     "empty": "Belum ada riwayat commit di branch ini.",
@@ -617,6 +602,8 @@
     "previewChangedFiles": "Berubah antar-branch: {count} file",
     "previewOverlapWarning": "Tumpang tindih dengan file belum commit Anda: {files}",
     "previewHint": "Arahkan atau fokuskan branch untuk melihat commit lokal dan file yang tumpang tindih.",
+    "loadingPreview": "Memuat pratinjau branch...",
+    "noOverlap": "Tidak ada file lokal yang tumpang tindih.",
     "directSwitchTitle": "Pindah langsung (Ctrl+Enter)",
     "createdStatus": "Branch {name} dibuat dan diaktifkan",
     "renameLabel": "Ubah '{name}':",
@@ -801,7 +788,8 @@
       "syncedBadge": "Sinkron",
       "localBadge": "Lokal",
       "openCardHint": "Buka",
-      "loadingSummary": "Memeriksa status..."
+      "loadingSummary": "Memeriksa status...",
+      "emptyRecent": "Belum ada repositori terakhir."
     },
     "init": {
       "dirLabel": "Lokasi Direktori",
@@ -867,7 +855,8 @@
       "requiredFields": "Nama remote dan URL wajib diisi.",
       "emptyUrl": "URL remote tidak boleh kosong.",
       "removeTitle": "Hapus Remote",
-      "removeMsg": "Hapus remote '{name}' dari repositori ini? Branch lokal tetap aman, hanya tautan ke server remote yang dilepas."
+      "removeMsg": "Hapus remote '{name}' dari repositori ini? Branch lokal tetap aman, hanya tautan ke server remote yang dilepas.",
+      "emptyList": "Belum ada remote yang terkonfigurasi."
     },
     "stash": {
       "msgAria": "Pesan stash baru",
@@ -1012,7 +1001,17 @@
       "authFailed": "Otorisasi gagal",
       "providerLabel": "Penyedia Hosting Git",
       "providerHostLabel": "Host Server",
-      "providerPatGuideTitle": "Buat Personal Access Token di {provider}"
+      "providerPatGuideTitle": "Buat Personal Access Token di {provider}",
+      "serverGitlab": "GitLab",
+      "serverBitbucket": "Bitbucket",
+      "serverAzure": "Azure DevOps",
+      "enterpriseUrlPlaceholder": "gitlab.perusahaan.com atau https://...",
+      "providerPatPlaceholder": "Tempel Personal Access Token {provider}...",
+      "patGuideGeneric": "Buat token dengan scope baca/tulis API & repositori di {provider}, lalu tempelkan di bawah ini.",
+      "providerTokenGuideLink": "Buka Halaman Token {provider}...",
+      "updateAccountTitle": "Perbarui Token untuk @{login}",
+      "importGhCliBtn": "Impor gh CLI",
+      "importGitCredBtn": "Impor .git-credentials"
     },
     "settings": {
       "navAria": "Kategori pengaturan",
@@ -1085,6 +1084,8 @@
       "editorNotInstalledHint": "Editor ini belum terdeteksi di sistem Anda. Pastikan sudah terpasang atau gunakan opsi Kustom.",
       "editorSystemNoteFolder": "Catatan: Jika memilih Bawaan OS, pastikan aplikasi default mendukung pembukaan folder proyek.",
       "customEditorRequired": "Masukkan perintah atau path editor kustom.",
+      "editorStatusCustom": "Perintah Kustom",
+      "editorNotSelected": "Belum diatur",
       "updatesSection": "Versi Terpasang",
       "currentVersion": "Versi Saat Ini",
       "checkingUpdatesBtn": "Memeriksa...",
