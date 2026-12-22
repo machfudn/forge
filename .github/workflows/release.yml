@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.2.0 or 1.2.0-beta.1; blank = use manifest version)"
+        description: "Release version (e.g. 1.2.8 or 1.2.8-beta.1; blank = use Cargo workspace version)"
         required: false
         default: ""
       channel:
@@ -42,7 +42,6 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       channel: ${{ steps.meta.outputs.channel }}
       draft: ${{ steps.meta.outputs.draft }}
-      wix_version: ${{ steps.meta.outputs.wix_version }}
       release_name: ${{ steps.meta.outputs.release_name }}
       release_id: ${{ steps.release.outputs.release_id }}
       should_release: ${{ steps.release.outputs.should_release }}
@@ -51,28 +50,46 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
       - name: Compute Release Metadata
         id: meta
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REF_NAME: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           RELEASE_BRANCH_NAME: ${{ github.ref_type == 'branch' && github.ref_name || '' }}
           INPUT_VERSION: ${{ inputs.version || '' }}
           INPUT_CHANNEL: ${{ inputs.channel || 'auto' }}
-          INPUT_DRAFT: ${{ inputs.draft && 'true' || 'false' }}
         run: |
-          {
-            git tag -l
-            gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].tag_name' || true
-          } | sort -u > existing-tags.txt
-          EXISTING_TAGS_FILE=existing-tags.txt node scripts/release-meta.mjs
+          BASE_VER=$(python3 -c '
+          import tomllib
+          with open("Cargo.toml", "rb") as f:
+              print(tomllib.load(f)["workspace"]["package"]["version"])
+          ')
+          RAW_VER="${INPUT_VERSION:-}"
+          if [ -z "$RAW_VER" ] && [ -n "$RELEASE_REF_NAME" ]; then
+            RAW_VER="${RELEASE_REF_NAME#v}"
+          fi
+          if [ -z "$RAW_VER" ]; then
+            RAW_VER="$BASE_VER"
+          fi
+          if [ "$INPUT_CHANNEL" = "beta" ] || { [ "$INPUT_CHANNEL" = "auto" ] && [[ "$RELEASE_BRANCH_NAME" = "beta" || "$RAW_VER" == *-* ]]; }; then
+            CHANNEL="beta"
+            PRERELEASE="true"
+            if [[ "$RAW_VER" != *-* ]]; then
+              RAW_VER="${RAW_VER}-beta.1"
+            fi
+          else
+            CHANNEL="stable"
+            PRERELEASE="false"
+          fi
+          TAG_NAME="v${RAW_VER}"
+          echo "version=${RAW_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "draft=${{ inputs.draft && 'true' || 'false' }}" >> "$GITHUB_OUTPUT"
+          echo "release_name=Forge Desktop ${TAG_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Check Existing Release (Auto-Skip Duplicate Branch Push)
+      - name: Check Existing Release
         id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -84,7 +101,6 @@ jobs:
           RELEASE_ROW=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG_NAME\") | [.id, (.assets | length)] | @tsv" | head -n1 || true)
           IFS=$'\t' read -r EXISTING_ID EXISTING_ASSETS <<< "$RELEASE_ROW"
           if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && [ -n "$EXISTING_ID" ] && [ "${EXISTING_ASSETS:-0}" -gt 0 ]; then
-            echo "Release $TAG_NAME is already available with ${EXISTING_ASSETS} assets (id=$EXISTING_ID). Skipping automatic release for branch push $BRANCH_NAME."
             echo "should_release=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
@@ -92,38 +108,22 @@ jobs:
           echo "existing_id=$EXISTING_ID" >> "$GITHUB_OUTPUT"
           echo "existing_assets=${EXISTING_ASSETS:-0}" >> "$GITHUB_OUTPUT"
 
-      - name: Generate Channel Release Notes (Stable / Beta)
+      - name: Generate Release Notes
         if: steps.gate.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_REF_NAME: ${{ steps.meta.outputs.tag_name }}
-          INPUT_VERSION: ${{ steps.meta.outputs.version }}
-          INPUT_CHANNEL: ${{ steps.meta.outputs.channel }}
-          INPUT_DRAFT: ${{ steps.meta.outputs.draft }}
           TAG_NAME: ${{ steps.meta.outputs.tag_name }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           CUSTOM_NOTES: ${{ inputs.notes || '' }}
         run: |
-          if [ "$PRERELEASE" = "true" ]; then
-            PREV_TAG=$(git -c versionsort.suffix=- tag --sort=-v:refname | grep -Fxv "$TAG_NAME" | head -n1 || true)
-          else
-            PREV_TAG=$(git -c versionsort.suffix=- tag --sort=-v:refname | grep -Fxv "$TAG_NAME" | grep -Ev -- '-' | head -n1 || true)
-          fi
-          if [ -n "$PREV_TAG" ]; then
-            git log "${PREV_TAG}..HEAD" --format="%h%x09%an%x09%s" > git-commits.tsv 2>/dev/null || true
-            gh api "repos/${{ github.repository }}/releases/generate-notes" \
-              -f tag_name="$TAG_NAME" \
-              -f target_commitish="${{ github.sha }}" \
-              -f previous_tag_name="$PREV_TAG" \
-              --jq '.body' > generated-notes.md 2>/dev/null || true
-          else
-            git log -n 50 --format="%h%x09%an%x09%s" > git-commits.tsv 2>/dev/null || true
-            gh api "repos/${{ github.repository }}/releases/generate-notes" \
-              -f tag_name="$TAG_NAME" \
-              -f target_commitish="${{ github.sha }}" \
-              --jq '.body' > generated-notes.md 2>/dev/null || true
-          fi
-          GIT_COMMITS_FILE=git-commits.tsv GENERATED_NOTES_FILE=generated-notes.md node scripts/release-meta.mjs notes --out release-notes.md
+          {
+            echo "## Forge Desktop ${TAG_NAME}"
+            echo ""
+            if [ -n "$CUSTOM_NOTES" ]; then
+              echo "$CUSTOM_NOTES"
+              echo ""
+            fi
+            git log -n 25 --format="- %h %s (%an)"
+          } > release-notes.md
 
       - name: Create or Reuse GitHub Release
         id: release
@@ -131,12 +131,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHOULD_RELEASE: ${{ steps.gate.outputs.should_release }}
           EXISTING_ID: ${{ steps.gate.outputs.existing_id }}
-          EXISTING_ASSETS: ${{ steps.gate.outputs.existing_assets }}
           TAG_NAME: ${{ steps.meta.outputs.tag_name }}
           RELEASE_NAME: ${{ steps.meta.outputs.release_name }}
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           DRAFT: ${{ steps.meta.outputs.draft }}
-          CUSTOM_NOTES: ${{ inputs.notes || '' }}
         run: |
           if [ "$SHOULD_RELEASE" != "true" ]; then
             echo "should_release=false" >> "$GITHUB_OUTPUT"
@@ -145,11 +143,8 @@ jobs:
           fi
           RELEASE_ID="$EXISTING_ID"
           if [ -z "$RELEASE_ID" ]; then
-            if [ "$PRERELEASE" = "true" ]; then
-              MAKE_LATEST="false"
-            else
-              MAKE_LATEST="true"
-            fi
+            MAKE_LATEST="true"
+            if [ "$PRERELEASE" = "true" ]; then MAKE_LATEST="false"; fi
             RELEASE_ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
               -f tag_name="$TAG_NAME" \
               -f target_commitish="${{ github.sha }}" \
@@ -159,21 +154,12 @@ jobs:
               -F draft="$DRAFT" \
               -f make_latest="$MAKE_LATEST" \
               --jq '.id')
-          elif [ "${EXISTING_ASSETS:-0}" = "0" ] || [ -n "$CUSTOM_NOTES" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/releases/${RELEASE_ID}" \
-              -f name="$RELEASE_NAME" \
-              -F body=@release-notes.md >/dev/null
           fi
-          if [ -z "$RELEASE_ID" ]; then
-            echo "Failed to get release_id for $TAG_NAME"
-            exit 1
-          fi
-          echo "Using release_id=$RELEASE_ID for $TAG_NAME"
           echo "should_release=true" >> "$GITHUB_OUTPUT"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
-  build-tauri:
-    name: Build (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
+  build-desktop:
+    name: Build Desktop (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     permissions:
@@ -183,31 +169,12 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: --target universal-apple-darwin
           - platform: ubuntu-22.04
-            args: ""
           - platform: windows-latest
-            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - name: Free Disk Space (Ubuntu)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force 2>/dev/null || true
-          df -h
-
       - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
@@ -218,120 +185,66 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm libfuse2 file xdg-utils
+          sudo apt-get install -y pkg-config libsecret-1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libvulkan-dev libfontconfig1-dev
           sudo apt-get clean
 
-      - name: Install Frontend Dependencies
-        run: npm ci
-
-      - name: Sync Manifest Versions & Beta WiX Version
+      - name: Build forge-app
+        shell: bash
         env:
-          RELEASE_REF_NAME: ${{ needs.prepare.outputs.tag_name }}
-          INPUT_VERSION: ${{ needs.prepare.outputs.version }}
-          INPUT_CHANNEL: ${{ needs.prepare.outputs.channel }}
-          INPUT_DRAFT: ${{ needs.prepare.outputs.draft }}
-        run: node scripts/release-meta.mjs sync
-
-      - name: Build & Upload Tauri Bundles
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          NO_STRIP: "true"
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
-        with:
-          releaseId: ${{ needs.prepare.outputs.release_id }}
-          uploadUpdaterJson: false
-          uploadUpdaterSignatures: false
-          retryAttempts: 3
-          args: ${{ matrix.args }}
-
-      - name: Package & Upload Windows Portable (.exe & .zip)
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          $bin = "target/release/forge-desktop.exe"
-          if (-not (Test-Path $bin)) { throw "Binary $bin not found" }
-          New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
-          $portableExe = "dist-portable/Forge-Desktop_${env:VERSION}_windows_x64-portable.exe"
-          $portableZip = "dist-portable/Forge-Desktop_${env:VERSION}_windows_x64-portable.zip"
-          Copy-Item $bin $portableExe -Force
-          $stageDir = "dist-portable/stage"
-          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-          Copy-Item $bin "$stageDir/Forge Desktop.exe" -Force
-          New-Item -ItemType File -Force -Path "$stageDir/.portable" | Out-Null
-          Compress-Archive -Path (Get-ChildItem -Force $stageDir).FullName -DestinationPath $portableZip -Force
-          foreach ($filePath in @($portableExe, $portableZip)) {
-            $fileName = Split-Path $filePath -Leaf
-            $existingId = gh api "repos/${env:REPO}/releases/${env:RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\`"$fileName\`") | .id" | Select-Object -First 1
-            if ($existingId) { gh api -X DELETE "repos/${env:REPO}/releases/assets/${existingId}" | Out-Null }
-            $encodedName = [Uri]::EscapeDataString($fileName)
-            $uploadUrl = "https://uploads.github.com/repos/${env:REPO}/releases/${env:RELEASE_ID}/assets?name=${encodedName}"
-            curl.exe -fsSL -X POST -H "Authorization: Bearer ${env:GH_TOKEN}" -H "Content-Type: application/octet-stream" --data-binary "@${filePath}" $uploadUrl | Out-Null
-          }
-
-      - name: Package & Upload Linux Portable (.tar.gz)
-        if: matrix.platform == 'ubuntu-22.04'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          BIN="target/release/forge-desktop"
-          if [ ! -f "$BIN" ]; then
-            echo "Binary $BIN not found"
-            exit 1
+          if [ "$PLATFORM" = "macos-latest" ]; then
+            cargo build --release -p forge-app --target aarch64-apple-darwin
+            cargo build --release -p forge-app --target x86_64-apple-darwin
+          else
+            cargo build --release -p forge-app
           fi
+
+      - name: Package & Upload Desktop Binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
           mkdir -p dist-portable/stage
-          cp "$BIN" dist-portable/stage/forge-desktop
-          chmod +x dist-portable/stage/forge-desktop
-          OUT="dist-portable/Forge-Desktop_${VERSION}_linux_x64-portable.tar.gz"
-          tar -czf "$OUT" -C dist-portable/stage forge-desktop
-          NAME=$(basename "$OUT")
-          EXISTING_ID=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\"${NAME}\") | .id" | head -n1 || true)
-          if [ -n "$EXISTING_ID" ]; then
-            gh api -X DELETE "repos/${REPO}/releases/assets/${EXISTING_ID}" >/dev/null
+          FILES=()
+          if [ "$PLATFORM" = "windows-latest" ]; then
+            BIN="target/release/forge-app.exe"
+            EXE_OUT="dist-portable/Forge-Desktop_${VERSION}_windows_x64-portable.exe"
+            ZIP_OUT="dist-portable/Forge-Desktop_${VERSION}_windows_x64-portable.zip"
+            cp "$BIN" "$EXE_OUT"
+            cp "$BIN" "dist-portable/stage/Forge Desktop.exe"
+            (cd dist-portable/stage && 7z a "../../$ZIP_OUT" "Forge Desktop.exe" || powershell -NoProfile -Command "Compress-Archive -Path 'Forge Desktop.exe' -DestinationPath '../../${ZIP_OUT}' -Force")
+            FILES+=("$EXE_OUT" "$ZIP_OUT")
+          elif [ "$PLATFORM" = "macos-latest" ]; then
+            OUT="dist-portable/Forge-Desktop_${VERSION}_macos_universal-portable.tar.gz"
+            lipo -create "target/aarch64-apple-darwin/release/forge-app" "target/x86_64-apple-darwin/release/forge-app" -output "dist-portable/stage/forge-app"
+            chmod +x dist-portable/stage/forge-app
+            tar -czf "$OUT" -C dist-portable/stage forge-app
+            FILES+=("$OUT")
+          else
+            BIN="target/release/forge-app"
+            OUT="dist-portable/Forge-Desktop_${VERSION}_linux_x64-portable.tar.gz"
+            cp "$BIN" dist-portable/stage/forge-app
+            chmod +x dist-portable/stage/forge-app
+            tar -czf "$OUT" -C dist-portable/stage forge-app
+            FILES+=("$OUT")
           fi
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Content-Type: application/octet-stream" \
-            --data-binary "@${OUT}" \
-            "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
-
-      - name: Package & Upload macOS App Archive (.app.tar.gz)
-        if: matrix.platform == 'macos-latest'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          APP_DIR="target/universal-apple-darwin/release/bundle/macos/Forge Desktop.app"
-          if [ ! -d "$APP_DIR" ]; then
-            echo "Bundle $APP_DIR not found"
-            exit 1
-          fi
-          mkdir -p dist-portable
-          OUT="dist-portable/Forge-Desktop_${VERSION}_macos_universal.app.tar.gz"
-          tar -czf "$OUT" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
-          NAME=$(basename "$OUT")
-          EXISTING_ID=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\"${NAME}\") | .id" | head -n1 || true)
-          if [ -n "$EXISTING_ID" ]; then
-            gh api -X DELETE "repos/${REPO}/releases/assets/${EXISTING_ID}" >/dev/null
-          fi
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Content-Type: application/octet-stream" \
-            --data-binary "@${OUT}" \
-            "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
+          for FILE in "${FILES[@]}"; do
+            NAME=$(basename "$FILE")
+            EXISTING_ID=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name==\"${NAME}\") | .id" | head -n1 || true)
+            if [ -n "$EXISTING_ID" ]; then
+              gh api -X DELETE "repos/${REPO}/releases/assets/${EXISTING_ID}" >/dev/null
+            fi
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@${FILE}" \
+              "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
+          done
 
   build-cli:
     name: Build CLI (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
@@ -351,23 +264,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Sync Manifest Versions
-        env:
-          RELEASE_REF_NAME: ${{ needs.prepare.outputs.tag_name }}
-          INPUT_VERSION: ${{ needs.prepare.outputs.version }}
-          INPUT_CHANNEL: ${{ needs.prepare.outputs.channel }}
-          INPUT_DRAFT: ${{ needs.prepare.outputs.draft }}
-        run: node scripts/release-meta.mjs sync
 
       - name: Build forge CLI
         shell: bash
@@ -394,22 +294,16 @@ jobs:
           if [ "$PLATFORM" = "windows-latest" ]; then
             BIN="target/release/forge.exe"
             OUT="dist-cli/Forge-CLI-TUI_${VERSION}_windows_x64-portable.exe"
-            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
             cp "$BIN" "$OUT"
           elif [ "$PLATFORM" = "macos-latest" ]; then
             OUT="dist-cli/Forge-CLI-TUI_${VERSION}_macos_universal-portable.tar.gz"
-            BIN_ARM="target/aarch64-apple-darwin/release/forge"
-            BIN_X64="target/x86_64-apple-darwin/release/forge"
-            if [ ! -f "$BIN_ARM" ]; then echo "Binary $BIN_ARM not found"; exit 1; fi
-            if [ ! -f "$BIN_X64" ]; then echo "Binary $BIN_X64 not found"; exit 1; fi
             mkdir -p dist-cli/stage
-            lipo -create "$BIN_ARM" "$BIN_X64" -output dist-cli/stage/forge
+            lipo -create "target/aarch64-apple-darwin/release/forge" "target/x86_64-apple-darwin/release/forge" -output dist-cli/stage/forge
             chmod +x dist-cli/stage/forge
             tar -czf "$OUT" -C dist-cli/stage forge
           else
             BIN="target/release/forge"
             OUT="dist-cli/Forge-CLI-TUI_${VERSION}_linux_x64-portable.tar.gz"
-            if [ ! -f "$BIN" ]; then echo "Binary $BIN not found"; exit 1; fi
             mkdir -p dist-cli/stage
             cp "$BIN" dist-cli/stage/forge
             chmod +x dist-cli/stage/forge
@@ -428,7 +322,7 @@ jobs:
 
   finalize-release:
     name: Generate Checksums & Sign Release
-    needs: [prepare, build-tauri, build-cli]
+    needs: [prepare, build-desktop, build-cli]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -445,7 +339,6 @@ jobs:
           mkdir -p dist-release
           gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv' | while IFS=$'\t' read -r ASSET_ID ASSET_NAME; do
             [ -n "$ASSET_ID" ] || continue
-            echo "Downloading ${ASSET_NAME}..."
             curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/octet-stream" \
               "https://api.github.com/repos/${REPO}/releases/assets/${ASSET_ID}" \
               -o "dist-release/${ASSET_NAME}"

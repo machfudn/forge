@@ -21,10 +21,10 @@ else
   # Fallback to cargo run in repo dir if inside development tree
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   DEV_ROOT="$(dirname "$SCRIPT_DIR")"
-  if [ -f "$DEV_ROOT/src-tauri/Cargo.toml" ]; then
-    cd "$DEV_ROOT" && exec cargo tauri dev -- "$RESOLVED" "$@"
+  if [ -f "$DEV_ROOT/Cargo.toml" ]; then
+    cd "$DEV_ROOT" && exec cargo run -p forge-app -- "$RESOLVED" "$@"
   else
-    echo "Error: forge-desktop binary not found in PATH or standard locations." >&2
+    echo "Error: forge-app binary not found in PATH or standard locations." >&2
     exit 1
   fi
 fi

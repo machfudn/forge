@@ -1,13 +1,12 @@
 <div align="center">
-  <img src="src-tauri/icons/128x128.png" width="96" height="96" alt="Forge Desktop logo" />
+  <img src="packaging/icons/128x128.png" width="96" height="96" alt="Forge Desktop logo" />
 
   # Forge Desktop
-  **Fast, native, telemetry-free Git client built with Rust and Svelte 5**
+  **Fast, native, telemetry-free GPU-rendered Git client built 100% in Pure Rust (`anomalyco/rune`)**
 
   [![Latest Release](https://img.shields.io/github/v/release/machfudn/forge-desktop?style=flat-square&color=2563eb)](https://github.com/machfudn/forge-desktop/releases/latest)
   [![Rust](https://img.shields.io/badge/Rust-2024%20edition-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
-  [![Tauri](https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square&logo=tauri)](https://tauri.app/)
-  [![Svelte](https://img.shields.io/badge/Svelte-v5-ff3e00?style=flat-square&logo=svelte)](https://svelte.dev/)
+  [![Rune](https://img.shields.io/badge/UI-anomalyco%2Frune-7c3aed?style=flat-square)](https://github.com/anomalyco/rune)
   [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-gray?style=flat-square)](https://github.com/machfudn/forge-desktop/releases/latest)
   [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)](LICENSE)
 
@@ -146,17 +145,14 @@ forge status
 git clone https://github.com/machfudn/forge-desktop.git
 cd forge-desktop
 
-# Install frontend dependencies
-npm install
-
 # Run in development mode
-npm run tauri dev
+cargo run -p forge-app
 
-# Run unit tests
-cargo test --manifest-path src-tauri/Cargo.toml
+# Run workspace unit & headless UI tests
+cargo test --workspace
 
-# Compile release package
-npm run tauri build
+# Compile release binaries (forge-app + forge CLI)
+cargo build --release --workspace
 ```
 
 </details>
