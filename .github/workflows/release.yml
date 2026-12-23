@@ -4,13 +4,13 @@ on:
   push:
     branches:
       - main
-      - beta
+      - staging
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.2.8 or 1.2.8-beta.1; blank = use Cargo workspace version)"
+        description: "Release version (e.g. 1.2.8 or 1.2.8-rc.1; blank = use Cargo workspace version)"
         required: false
         default: ""
       channel:
@@ -19,7 +19,7 @@ on:
         options:
           - auto
           - stable
-          - beta
+          - rc
         default: auto
       draft:
         description: "Create as draft release"
@@ -29,6 +29,11 @@ on:
         description: "Additional release notes (optional)"
         required: false
         default: ""
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
+
 permissions:
   contents: write
 
@@ -43,8 +48,7 @@ jobs:
       channel: ${{ steps.meta.outputs.channel }}
       draft: ${{ steps.meta.outputs.draft }}
       release_name: ${{ steps.meta.outputs.release_name }}
-      release_id: ${{ steps.release.outputs.release_id }}
-      should_release: ${{ steps.release.outputs.should_release }}
+      should_release: ${{ steps.gate.outputs.should_release }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +58,8 @@ jobs:
         id: meta
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           RELEASE_REF_NAME: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           RELEASE_BRANCH_NAME: ${{ github.ref_type == 'branch' && github.ref_name || '' }}
           INPUT_VERSION: ${{ inputs.version || '' }}
@@ -71,11 +77,25 @@ jobs:
           if [ -z "$RAW_VER" ]; then
             RAW_VER="$BASE_VER"
           fi
-          if [ "$INPUT_CHANNEL" = "beta" ] || { [ "$INPUT_CHANNEL" = "auto" ] && [[ "$RELEASE_BRANCH_NAME" = "beta" || "$RAW_VER" == *-* ]]; }; then
-            CHANNEL="beta"
+          if [ "$INPUT_CHANNEL" = "rc" ] || { [ "$INPUT_CHANNEL" = "auto" ] && { [ "$RELEASE_BRANCH_NAME" = "staging" ] || [[ "$RAW_VER" == *-* ]]; }; }; then
+            CHANNEL="rc"
             PRERELEASE="true"
             if [[ "$RAW_VER" != *-* ]]; then
-              RAW_VER="${RAW_VER}-beta.1"
+              EXISTING_TAGS=$(git tag -l "v${RAW_VER}-rc.*")
+              EXISTING_RELEASES=$(gh api --paginate "repos/${REPO}/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null || true)
+              NEXT_RC=$(BASE_VER="$RAW_VER" EXISTING_TAGS="$EXISTING_TAGS" EXISTING_RELEASES="$EXISTING_RELEASES" python3 -c '
+          import os, re
+          base = os.environ["BASE_VER"]
+          pattern = re.compile(rf"^v{re.escape(base)}-rc\.(\d+)$")
+          nums = []
+          for blob in (os.environ.get("EXISTING_TAGS", ""), os.environ.get("EXISTING_RELEASES", "")):
+              for line in blob.splitlines():
+                  m = pattern.match(line.strip())
+                  if m:
+                      nums.append(int(m.group(1)))
+          print(max(nums) + 1 if nums else 1)
+          ')
+              RAW_VER="${RAW_VER}-rc.${NEXT_RC}"
             fi
           else
             CHANNEL="stable"
@@ -91,6 +111,7 @@ jobs:
 
       - name: Check Existing Release
         id: gate
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
@@ -100,7 +121,7 @@ jobs:
         run: |
           RELEASE_ROW=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG_NAME\") | [.id, (.assets | length)] | @tsv" | head -n1 || true)
           IFS=$'\t' read -r EXISTING_ID EXISTING_ASSETS <<< "$RELEASE_ROW"
-          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && [ -n "$EXISTING_ID" ] && [ "${EXISTING_ASSETS:-0}" -gt 0 ]; then
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && [ "$BRANCH_NAME" = "main" ] && [ -n "$EXISTING_ID" ] && [ "${EXISTING_ASSETS:-0}" -gt 0 ]; then
             echo "should_release=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
@@ -108,15 +129,39 @@ jobs:
           echo "existing_id=$EXISTING_ID" >> "$GITHUB_OUTPUT"
           echo "existing_assets=${EXISTING_ASSETS:-0}" >> "$GITHUB_OUTPUT"
 
+  ci:
+    name: CI Gate
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip_release_build: true
+
+  create-release:
+    name: Create or Reuse GitHub Release
+    needs: [prepare, ci]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Generate Release Notes
-        if: steps.gate.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
           CUSTOM_NOTES: ${{ inputs.notes || '' }}
         run: |
           {
-            echo "## Forge Desktop ${TAG_NAME}"
+            echo "## Forge Desktop ${TAG_NAME} (${CHANNEL})"
             echo ""
             if [ -n "$CUSTOM_NOTES" ]; then
               echo "$CUSTOM_NOTES"
@@ -129,18 +174,12 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHOULD_RELEASE: ${{ steps.gate.outputs.should_release }}
-          EXISTING_ID: ${{ steps.gate.outputs.existing_id }}
-          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
-          RELEASE_NAME: ${{ steps.meta.outputs.release_name }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
-          DRAFT: ${{ steps.meta.outputs.draft }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          RELEASE_NAME: ${{ needs.prepare.outputs.release_name }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
         run: |
-          if [ "$SHOULD_RELEASE" != "true" ]; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "release_id=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          EXISTING_ID=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG_NAME\") | .id" | head -n1 || true)
           RELEASE_ID="$EXISTING_ID"
           if [ -z "$RELEASE_ID" ]; then
             MAKE_LATEST="true"
@@ -155,12 +194,11 @@ jobs:
               -f make_latest="$MAKE_LATEST" \
               --jq '.id')
           fi
-          echo "should_release=true" >> "$GITHUB_OUTPUT"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
   build-desktop:
     name: Build Desktop (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
-    needs: prepare
+    needs: [prepare, create-release]
     if: needs.prepare.outputs.should_release == 'true'
     permissions:
       contents: write
@@ -205,7 +243,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -248,7 +286,7 @@ jobs:
 
   build-cli:
     name: Build CLI (${{ matrix.platform }} / ${{ needs.prepare.outputs.channel }})
-    needs: prepare
+    needs: [prepare, create-release]
     if: needs.prepare.outputs.should_release == 'true'
     permissions:
       contents: write
@@ -286,7 +324,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -322,7 +360,7 @@ jobs:
 
   finalize-release:
     name: Generate Checksums & Sign Release
-    needs: [prepare, build-desktop, build-cli]
+    needs: [prepare, create-release, build-desktop, build-cli]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -334,7 +372,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           mkdir -p dist-release
           gh api "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv' | while IFS=$'\t' read -r ASSET_ID ASSET_NAME; do
@@ -351,7 +389,7 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           if [ -n "${GPG_PRIVATE_KEY:-}" ] && [ -n "${GPG_KEY_ID:-}" ]; then
             echo "$GPG_PRIVATE_KEY" | gpg --batch --import

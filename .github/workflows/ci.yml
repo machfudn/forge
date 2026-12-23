@@ -2,9 +2,16 @@ name: CI Quality Gate
 
 on:
   push:
-    branches: [main, beta]
+    branches: [main, staging]
   pull_request:
-    branches: [main, beta]
+    branches: [main, staging]
+  workflow_call:
+    inputs:
+      skip_release_build:
+        description: "Skip cargo build --release --workspace (used when called from release workflow)"
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
 
 jobs:
@@ -83,4 +90,5 @@ jobs:
         run: cargo test --workspace
 
       - name: Release Build Check
+        if: ${{ !inputs.skip_release_build }}
         run: cargo build --release --workspace
