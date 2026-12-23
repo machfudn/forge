@@ -3355,6 +3355,15 @@ mod tests {
         let (alias_disp, folder_disp) = rt.state.repo_display_with_folder(&repo_dir);
         assert_eq!(alias_disp, "My Forge");
         assert_eq!(folder_disp.as_deref(), Some("forge-desktop"));
+
+        // Verify POSIX and trailing-separator paths behave identically on all OSes
+        let (posix_name, posix_folder) = rt.state.repo_display_with_folder("/work/forge-desktop");
+        assert_eq!(posix_name, "forge-desktop");
+        assert_eq!(posix_folder.as_deref(), None);
+        let (trailing_win, _) = rt.state.repo_display_with_folder(r"C:\work\forge-desktop\");
+        assert_eq!(trailing_win, "forge-desktop");
+        let (trailing_posix, _) = rt.state.repo_display_with_folder("/work/forge-desktop/");
+        assert_eq!(trailing_posix, "forge-desktop");
         assert!(
             rt.elements().iter().any(|e| e.text.as_deref() == Some("(forge-desktop)")),
             "Header must display folder name beside alias"

@@ -4687,9 +4687,10 @@ impl ForgeAppState {
     }
 
     pub fn repo_display_with_folder(&self, repo_path: &str) -> (String, Option<String>) {
-        let folder = std::path::Path::new(repo_path)
-            .file_name()
-            .and_then(|n| n.to_str())
+        let folder = repo_path
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
             .filter(|s| !s.is_empty())
             .unwrap_or(repo_path)
             .to_string();
