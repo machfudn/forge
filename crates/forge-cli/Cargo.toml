@@ -1,10 +1,10 @@
 [package]
 name = "forge-cli"
-version = "1.2.8"
+version.workspace = true
 description = "Cross-platform CLI and Interactive TUI for Forge"
 authors = ["Machfudin"]
-license = "GPL-3.0-or-later"
-edition = "2024"
+license.workspace = true
+edition.workspace = true
 
 [[bin]]
 name = "forge"

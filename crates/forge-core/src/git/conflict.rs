@@ -153,6 +153,22 @@ pub fn resolve_conflict_file(
     Ok(())
 }
 
+/// Resolves a conflicted file (including markerless modify/delete conflicts) by choosing
+/// either the current (`ours` / HEAD) or incoming (`theirs`) version and staging the result.
+pub fn resolve_conflict_side(repo: &str, file_path: &str, use_ours: bool) -> Result<(), String> {
+    let _ = validate_repo_rel_path(repo, file_path)?;
+    let rel = file_path.trim().replace('\\', "/");
+    let flag = if use_ours { "--ours" } else { "--theirs" };
+    if cli::run(repo, &["checkout", flag, "--", &rel]).is_ok() {
+        cli::run(repo, &["add", "--", &rel])?;
+        Ok(())
+    } else {
+        // Side does not exist (modify/delete conflict): remove file from index and working tree.
+        cli::run(repo, &["rm", "-f", "--", &rel])?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

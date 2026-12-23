@@ -12,6 +12,144 @@ pub struct ImageDiffData {
     pub extension: String,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ImageDiffBytes {
+    pub old_bytes: Option<Vec<u8>>,
+    pub new_bytes: Option<Vec<u8>>,
+    pub extension: String,
+}
+
+/// Returns true when `path` has a supported previewable image extension.
+pub fn is_image_path(path: &str) -> bool {
+    let ext = Path::new(path.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" | "bmp"
+    )
+}
+
+fn validate_image_rel_path(file_path: &str) -> Result<(&str, String), String> {
+    let p = file_path.trim();
+    if p.is_empty() || p.starts_with('-') || p.contains("..") {
+        return Err("Path file tidak valid".into());
+    }
+    let ext = Path::new(p)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" | "bmp"
+    ) {
+        return Err("Bukan file format gambar yang didukung".into());
+    }
+    Ok((p, ext))
+}
+
+fn image_mime_for_ext(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Loads raw old/new bytes for a working-tree or staged image diff.
+pub fn get_working_image_bytes(
+    repo: &str,
+    file_path: &str,
+    staged: bool,
+) -> Result<ImageDiffBytes, String> {
+    let (p, ext) = validate_image_rel_path(file_path)?;
+    let old_bytes = cli::run_bytes(repo, &["show", &format!("HEAD:{p}")]).ok();
+    let new_bytes = if staged {
+        cli::run_bytes(repo, &["show", &format!(":{p}")]).ok()
+    } else {
+        fs::read(Path::new(repo).join(p)).ok()
+    };
+    Ok(ImageDiffBytes {
+        old_bytes,
+        new_bytes,
+        extension: ext,
+    })
+}
+
+/// Loads raw parent/commit bytes for an image changed in commit `sha` (local or pushed).
+/// Handles root commits (no parent), added, deleted, modified, and renamed images.
+pub fn get_commit_image_bytes(
+    repo: &str,
+    sha: &str,
+    file_path: &str,
+    old_path: Option<&str>,
+) -> Result<ImageDiffBytes, String> {
+    let s = sha.trim();
+    if s.is_empty()
+        || s.starts_with('-')
+        || !s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'^' || b == b'~')
+    {
+        return Err("SHA commit tidak valid".into());
+    }
+    let (p, ext) = validate_image_rel_path(file_path)?;
+    let old_rel = match old_path {
+        Some(op) if !op.trim().is_empty() => validate_image_rel_path(op)?.0,
+        _ => p,
+    };
+    let old_bytes = cli::run_bytes(repo, &["show", &format!("{s}^:{old_rel}")]).ok();
+    let new_bytes = cli::run_bytes(repo, &["show", &format!("{s}:{p}")]).ok();
+    Ok(ImageDiffBytes {
+        old_bytes,
+        new_bytes,
+        extension: ext,
+    })
+}
+
+/// Loads raw base/target bytes for comparing an image between two Git refs.
+pub fn get_compare_image_bytes(
+    repo: &str,
+    base: &str,
+    target: &str,
+    file_path: &str,
+    old_path: Option<&str>,
+    three_dot: bool,
+) -> Result<ImageDiffBytes, String> {
+    let b = base.trim();
+    let tg = target.trim();
+    if b.is_empty() || b.starts_with('-') || tg.is_empty() || tg.starts_with('-') {
+        return Err("Referensi Git tidak valid".into());
+    }
+    let (p, ext) = validate_image_rel_path(file_path)?;
+    let old_rel = match old_path {
+        Some(op) if !op.trim().is_empty() => validate_image_rel_path(op)?.0,
+        _ => p,
+    };
+    let old_ref = if three_dot {
+        cli::run(repo, &["merge-base", b, tg])
+            .ok()
+            .map(|out| out.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| b.to_string())
+    } else {
+        b.to_string()
+    };
+    let old_bytes = cli::run_bytes(repo, &["show", &format!("{old_ref}:{old_rel}")]).ok();
+    let new_bytes = cli::run_bytes(repo, &["show", &format!("{tg}:{p}")]).ok();
+    Ok(ImageDiffBytes {
+        old_bytes,
+        new_bytes,
+        extension: ext,
+    })
+}
+
 fn to_base64(data: &[u8]) -> String {
     const CHARSET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
@@ -36,38 +174,12 @@ fn to_base64(data: &[u8]) -> String {
 }
 
 pub fn get_image_diff(repo: &str, file_path: &str) -> Result<ImageDiffData, String> {
-    let p = file_path.trim();
-    if p.is_empty() || p.starts_with('-') || p.contains("..") {
-        return Err("Path file tidak valid".into());
-    }
-    let ext = Path::new(p)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-
-    let mime = match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "ico" => "image/x-icon",
-        "bmp" => "image/bmp",
-        _ => return Err("Bukan file format gambar yang didukung".into()),
-    };
-
-    let old_bytes = cli::run_bytes(repo, &["show", &format!("HEAD:{p}")]).ok();
-    let old_image_url = old_bytes.map(|b| format!("data:{mime};base64,{}", to_base64(&b)));
-
-    let full_new_path = Path::new(repo).join(p);
-    let new_bytes = fs::read(&full_new_path).ok();
-    let new_image_url = new_bytes.map(|b| format!("data:{mime};base64,{}", to_base64(&b)));
-
+    let raw = get_working_image_bytes(repo, file_path, false)?;
+    let mime = image_mime_for_ext(&raw.extension);
     Ok(ImageDiffData {
-        old_image_url,
-        new_image_url,
-        extension: ext,
+        old_image_url: raw.old_bytes.map(|b| format!("data:{mime};base64,{}", to_base64(&b))),
+        new_image_url: raw.new_bytes.map(|b| format!("data:{mime};base64,{}", to_base64(&b))),
+        extension: raw.extension,
     })
 }
 
@@ -469,7 +581,6 @@ mod tests {
 
     #[test]
     fn selective_stage_and_unstage_lines_on_real_repo() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let nanos = SystemTime::now()
@@ -479,7 +590,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("forge-line-stage-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
             assert!(
                 out.status.success(),
                 "git {:?} failed: {}",
@@ -514,6 +629,103 @@ mod tests {
         stage_lines(root.to_str().unwrap(), &staged_patch, vec![add_idx], true).unwrap();
         let after_unstage = get_file_diff(root.to_str().unwrap(), "code.txt", true, false).unwrap();
         assert!(after_unstage.trim().is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn image_bytes_helpers_cover_working_commit_and_compare() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-img-diff-{nanos}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        assert!(is_image_path("assets/logo.PNG"));
+        assert!(is_image_path("icons/app.svg"));
+        assert!(!is_image_path("src/main.rs"));
+
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.name", "Tester"]);
+        run_git(&["config", "user.email", "tester@example.com"]);
+
+        let v1 = b"PNG-V1-DATA".to_vec();
+        let v2 = b"PNG-V2-UPDATED".to_vec();
+        let v3 = b"PNG-V3-STAGED".to_vec();
+        let v4 = b"PNG-V4-WORKTREE".to_vec();
+
+        // Commit 1 (root): add logo.png
+        std::fs::write(root.join("logo.png"), &v1).unwrap();
+        run_git(&["add", "logo.png"]);
+        run_git(&["commit", "-m", "add logo"]);
+        let c1 = run_git(&["rev-parse", "HEAD"]);
+
+        let repo_s = root.to_str().unwrap();
+        let added = get_commit_image_bytes(repo_s, &c1, "logo.png", None).unwrap();
+        assert!(added.old_bytes.is_none());
+        assert_eq!(added.new_bytes.as_deref(), Some(v1.as_slice()));
+
+        // Commit 2: modify logo.png
+        std::fs::write(root.join("logo.png"), &v2).unwrap();
+        run_git(&["add", "logo.png"]);
+        run_git(&["commit", "-m", "update logo"]);
+        let c2 = run_git(&["rev-parse", "HEAD"]);
+
+        let modified = get_commit_image_bytes(repo_s, &c2, "logo.png", None).unwrap();
+        assert_eq!(modified.old_bytes.as_deref(), Some(v1.as_slice()));
+        assert_eq!(modified.new_bytes.as_deref(), Some(v2.as_slice()));
+
+        // Compare c1..c2
+        let cmp = get_compare_image_bytes(repo_s, &c1, &c2, "logo.png", None, false).unwrap();
+        assert_eq!(cmp.old_bytes.as_deref(), Some(v1.as_slice()));
+        assert_eq!(cmp.new_bytes.as_deref(), Some(v2.as_slice()));
+
+        // Staged vs unstaged working tree image bytes
+        std::fs::write(root.join("logo.png"), &v3).unwrap();
+        run_git(&["add", "logo.png"]);
+        std::fs::write(root.join("logo.png"), &v4).unwrap();
+
+        let staged_img = get_working_image_bytes(repo_s, "logo.png", true).unwrap();
+        assert_eq!(staged_img.old_bytes.as_deref(), Some(v2.as_slice()));
+        assert_eq!(staged_img.new_bytes.as_deref(), Some(v3.as_slice()));
+
+        let unstaged_img = get_working_image_bytes(repo_s, "logo.png", false).unwrap();
+        assert_eq!(unstaged_img.old_bytes.as_deref(), Some(v2.as_slice()));
+        assert_eq!(unstaged_img.new_bytes.as_deref(), Some(v4.as_slice()));
+
+        // Commit 3: rename logo.png -> brand.png
+        run_git(&["checkout", "-f", "HEAD", "--", "logo.png"]);
+        run_git(&["mv", "logo.png", "brand.png"]);
+        run_git(&["commit", "-m", "rename logo"]);
+        let c3 = run_git(&["rev-parse", "HEAD"]);
+
+        let renamed = get_commit_image_bytes(repo_s, &c3, "brand.png", Some("logo.png")).unwrap();
+        assert_eq!(renamed.old_bytes.as_deref(), Some(v2.as_slice()));
+        assert_eq!(renamed.new_bytes.as_deref(), Some(v2.as_slice()));
+
+        // Commit 4: delete brand.png
+        run_git(&["rm", "brand.png"]);
+        run_git(&["commit", "-m", "remove brand"]);
+        let c4 = run_git(&["rev-parse", "HEAD"]);
+
+        let deleted = get_commit_image_bytes(repo_s, &c4, "brand.png", None).unwrap();
+        assert_eq!(deleted.old_bytes.as_deref(), Some(v2.as_slice()));
+        assert!(deleted.new_bytes.is_none());
 
         let _ = std::fs::remove_dir_all(&root);
     }

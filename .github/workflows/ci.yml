@@ -8,46 +8,21 @@ on:
   workflow_dispatch:
 
 jobs:
-  frontend:
-    name: Frontend Typecheck & Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Verify Release Metadata Script
-        run: node --test scripts/release-meta.test.mjs
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Build Frontend
-        run: npm run build
-
-  rust-and-bundle:
+  rust-ci:
     name: Test & Build (${{ matrix.label }})
-    needs: frontend
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: Linux (deb/rpm/AppImage)
+          - label: Linux (x86_64)
             platform: ubuntu-22.04
             rust_targets: ""
-            tauri_args: ""
-          - label: Windows (exe/msi/portable)
+          - label: Windows (x86_64)
             platform: windows-latest
             rust_targets: ""
-            tauri_args: ""
-          - label: macOS (dmg/app.tar.gz)
+          - label: macOS (universal)
             platform: macos-latest
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            tauri_args: --target universal-apple-darwin
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -63,17 +38,11 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
       - name: Install Linux System Dependencies
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm libfuse2 file xdg-utils
+          sudo apt-get install -y pkg-config libsecret-1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libvulkan-dev libfontconfig1-dev
           sudo apt-get clean
 
       - name: Setup Rust
@@ -89,51 +58,29 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-
-      - name: Install Frontend Dependencies
-        run: npm ci
 
       - name: Verify Workspace Versions Match
         shell: bash
         run: |
-          node -e "
-            const { execSync } = require('child_process');
-            const meta = JSON.parse(execSync('cargo metadata --format-version=1 --no-deps', { encoding: 'utf8' }));
-            const versions = [...new Set(meta.workspace_members.map((id) => {
-              const p = meta.packages.find((x) => x.id === id);
-              return p && p.version;
-            }))];
-            if (versions.length !== 1 || !versions[0]) {
-              console.error('Workspace version mismatch:', versions.join(', '));
-              process.exit(1);
-            }
-            console.log('All workspace members at version ' + versions[0]);
-          "
+          VERSIONS=$(cargo metadata --format-version=1 --no-deps | python3 -c '
+          import json, sys
+          meta = json.load(sys.stdin)
+          ws = set(meta["workspace_members"])
+          vers = sorted({p["version"] for p in meta["packages"] if p["id"] in ws})
+          print(",".join(vers))
+          if len(vers) != 1 or not vers[0]:
+              sys.exit(1)
+          ')
+          echo "All workspace members at version ${VERSIONS}"
 
       - name: Cargo Check
-        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+        run: cargo check --workspace --all-targets
 
       - name: Cargo Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --workspace
 
-      - name: Clean Debug Artifacts Before Bundling
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          rm -rf src-tauri/target/debug
-          df -h
-
-      - name: Build Tauri Bundles (Stable)
-        env:
-          NO_STRIP: "true"
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
-        run: npx tauri build --ci ${{ matrix.tauri_args }}
-
-      - name: Smoke Test Windows Beta MSI & NSIS Bundling
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
-          npx tauri bundle --ci --no-binary-patching -c '{"version":"1.1.0-beta.1","bundle":{"windows":{"wix":{"version":"1.1.0.1"}}}}'
+      - name: Release Build Check
+        run: cargo build --release --workspace

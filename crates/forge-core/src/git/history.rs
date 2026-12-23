@@ -45,6 +45,8 @@ pub struct CommitChangedFile {
     pub path: String,
     pub old_path: Option<String>,
     pub status_code: String,
+    pub insertions: Option<usize>,
+    pub deletions: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub struct CommitDetail {
     pub date: String,
     pub summary: String,
     pub description: String,
+    pub insertions: usize,
+    pub deletions: usize,
     pub files: Vec<CommitChangedFile>,
 }
 
@@ -453,12 +457,16 @@ pub fn parse_commit_detail(raw: &str) -> Result<CommitDetail, String> {
                 old_path: Some(cols[1].to_string()),
                 path: cols[2].to_string(),
                 status_code,
+                insertions: None,
+                deletions: None,
             });
         } else if cols.len() >= 2 {
             files.push(CommitChangedFile {
                 old_path: None,
                 path: cols[1].to_string(),
                 status_code,
+                insertions: None,
+                deletions: None,
             });
         }
     }
@@ -471,8 +479,66 @@ pub fn parse_commit_detail(raw: &str) -> Result<CommitDetail, String> {
         date: parts[4].trim().to_string(),
         summary: parts[5].trim().to_string(),
         description: parts[6].replace("\r\n", "\n").trim().to_string(),
+        insertions: 0,
+        deletions: 0,
         files,
     })
+}
+
+fn normalize_numstat_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let (Some(open), Some(close)) = (trimmed.find('{'), trimmed.find('}')) {
+        if close > open {
+            let inner = &trimmed[open + 1..close];
+            if let Some((_, new_part)) = inner.split_once(" => ") {
+                return format!(
+                    "{}{}{}",
+                    &trimmed[..open],
+                    new_part,
+                    &trimmed[close + 1..]
+                );
+            }
+        }
+    }
+    if let Some((_, new_part)) = trimmed.split_once(" => ") {
+        return new_part.trim().to_string();
+    }
+    trimmed.to_string()
+}
+
+pub fn apply_numstat_to_detail(detail: &mut CommitDetail, numstat_raw: &str) {
+    let mut total_add = 0usize;
+    let mut total_del = 0usize;
+    for line in numstat_raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.splitn(3, '\t').collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let ins = cols[0].trim().parse::<usize>().ok();
+        let del = cols[1].trim().parse::<usize>().ok();
+        let raw_path = cols[2].trim();
+        let norm_path = normalize_numstat_path(raw_path);
+        if let Some(a) = ins {
+            total_add = total_add.saturating_add(a);
+        }
+        if let Some(d) = del {
+            total_del = total_del.saturating_add(d);
+        }
+        if let Some(cf) = detail
+            .files
+            .iter_mut()
+            .find(|f| f.path == raw_path || f.path == norm_path)
+        {
+            cf.insertions = ins;
+            cf.deletions = del;
+        }
+    }
+    detail.insertions = total_add;
+    detail.deletions = total_del;
 }
 
 pub fn get_commit_detail(repo: &str, sha: &str) -> Result<CommitDetail, String> {
@@ -493,7 +559,25 @@ pub fn get_commit_detail(repo: &str, sha: &str) -> Result<CommitDetail, String> 
             valid_sha,
         ],
     )?;
-    parse_commit_detail(&out)
+    let mut detail = parse_commit_detail(&out)?;
+    if let Ok(numstat_out) = cli::run(
+        repo,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "show",
+            "-m",
+            "--first-parent",
+            "--root",
+            "--no-color",
+            "--numstat",
+            "--format=",
+            valid_sha,
+        ],
+    ) {
+        apply_numstat_to_detail(&mut detail, &numstat_out);
+    }
+    Ok(detail)
 }
 
 pub fn get_commit_file_diff(
@@ -935,5 +1019,53 @@ mod tests {
         assert_eq!(lines[1].author, "Alice");
         assert_eq!(lines[1].line_no, 2);
         assert_eq!(lines[1].content, "println!(\"hi\");");
+    }
+
+    #[test]
+    fn apply_numstat_populates_per_file_and_total_stats() {
+        let mut detail = CommitDetail {
+            sha: "abcdef1234567890".into(),
+            short_sha: "abcdef1".into(),
+            author: "Dev".into(),
+            author_email: "dev@example.com".into(),
+            date: "2026-12-23".into(),
+            summary: "feat: stats".into(),
+            description: String::new(),
+            insertions: 0,
+            deletions: 0,
+            files: vec![
+                CommitChangedFile {
+                    path: "src/main.rs".into(),
+                    old_path: None,
+                    status_code: "M".into(),
+                    insertions: None,
+                    deletions: None,
+                },
+                CommitChangedFile {
+                    path: "crates/app/new_name.rs".into(),
+                    old_path: Some("crates/app/old_name.rs".into()),
+                    status_code: "R".into(),
+                    insertions: None,
+                    deletions: None,
+                },
+                CommitChangedFile {
+                    path: "assets/logo.png".into(),
+                    old_path: None,
+                    status_code: "A".into(),
+                    insertions: None,
+                    deletions: None,
+                },
+            ],
+        };
+        let numstat = "12\t3\tsrc/main.rs\n5\t2\tcrates/app/{old_name.rs => new_name.rs}\n-\t-\tassets/logo.png\n";
+        apply_numstat_to_detail(&mut detail, numstat);
+        assert_eq!(detail.insertions, 17);
+        assert_eq!(detail.deletions, 5);
+        assert_eq!(detail.files[0].insertions, Some(12));
+        assert_eq!(detail.files[0].deletions, Some(3));
+        assert_eq!(detail.files[1].insertions, Some(5));
+        assert_eq!(detail.files[1].deletions, Some(2));
+        assert_eq!(detail.files[2].insertions, None);
+        assert_eq!(detail.files[2].deletions, None);
     }
 }

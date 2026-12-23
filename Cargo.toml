@@ -2,9 +2,22 @@
 members = [
     "crates/forge-core",
     "crates/forge-cli",
-    "src-tauri",
+    "crates/forge-theme",
+    "crates/forge-i18n",
+    "crates/forge-app",
 ]
 resolver = "2"
+
+[workspace.package]
+version = "1.2.8"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

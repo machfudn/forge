@@ -121,6 +121,7 @@ pub fn open_in_terminal(path: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         let terminals = [
+            "xdg-terminal-exec",
             "x-terminal-emulator",
             "gnome-terminal",
             "ptyxis",
@@ -1392,5 +1393,59 @@ mod tests {
                 assert!(zed.supports_folders);
             }
         }
+    }
+}
+
+/// Sends a best-effort non-blocking native desktop notification without extra dependencies.
+pub fn send_desktop_notification(title: &str, body: &str) {
+    let title = title.trim().to_string();
+    let body = body.trim().to_string();
+    if title.is_empty() && body.is_empty() {
+        return;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+$t = $env:FORGE_NOTIF_TITLE
+$b = $env:FORGE_NOTIF_BODY
+try {
+  Add-Type -AssemblyName System.Windows.Forms | Out-Null
+  $n = New-Object System.Windows.Forms.NotifyIcon
+  $n.Icon = [System.Drawing.SystemIcons]::Information
+  $n.Visible = $true
+  $n.ShowBalloonTip(4000, $t, $b, [System.Windows.Forms.ToolTipIcon]::Info)
+  Start-Sleep -Milliseconds 4200
+  $n.Dispose()
+} catch {}
+"#;
+        let _ = command_no_window("powershell.exe")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .env("FORGE_NOTIF_TITLE", title)
+            .env("FORGE_NOTIF_BODY", body)
+            .spawn();
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                "-e",
+                "end run",
+                &title,
+                &body,
+            ])
+            .spawn();
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("notify-send")
+            .args([&title, &body])
+            .spawn();
     }
 }

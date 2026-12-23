@@ -1,0 +1,19 @@
+[package]
+name = "forge-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+forge-core = { path = "../forge-core" }
+forge-theme = { path = "../forge-theme" }
+forge-i18n = { path = "../forge-i18n" }
+rune = { git = "https://github.com/anomalyco/rune" }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+rfd = "0.15"
+open = "5"
+pulldown-cmark = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
