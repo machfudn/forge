@@ -1,6 +1,9 @@
-pub mod ai_and_inspect;
+pub mod ai;
 pub mod branch;
 pub mod conflict;
+pub mod history_ops;
+pub mod inspect;
+pub mod settings;
 pub mod sync;
 pub mod workspace;
 
@@ -37,15 +40,15 @@ pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, win_size: (f32, f32), t
         ModalKind::StashPrompt => workspace::stash_prompt_modal(s, t),
         ModalKind::LargeFile => workspace::large_file_modal(s, t),
         ModalKind::SecretProtection => workspace::secret_protection_modal(s, t),
-        ModalKind::CreateTag => ai_and_inspect::create_tag_modal(s, t),
-        ModalKind::RenameTag => ai_and_inspect::rename_tag_modal(s, t),
-        ModalKind::SquashCommits => ai_and_inspect::squash_commits_modal(s, t),
-        ModalKind::InteractiveRebase => ai_and_inspect::interactive_rebase_modal(s, t),
-        ModalKind::RewordCommit => ai_and_inspect::reword_commit_modal(s, t),
-        ModalKind::PullRequests => ai_and_inspect::pull_requests_modal(s, t),
-        ModalKind::AiAssistant => ai_and_inspect::ai_assistant_modal(s, t),
-        ModalKind::FileInspect => ai_and_inspect::file_inspect_modal(s, t),
-        ModalKind::Settings => ai_and_inspect::settings_modal(s, t),
+        ModalKind::CreateTag => history_ops::create_tag_modal(s, t),
+        ModalKind::RenameTag => history_ops::rename_tag_modal(s, t),
+        ModalKind::SquashCommits => history_ops::squash_commits_modal(s, t),
+        ModalKind::InteractiveRebase => history_ops::interactive_rebase_modal(s, t),
+        ModalKind::RewordCommit => history_ops::reword_commit_modal(s, t),
+        ModalKind::PullRequests => inspect::pull_requests_modal(s, t),
+        ModalKind::AiAssistant => ai::ai_assistant_modal(s, t),
+        ModalKind::FileInspect => inspect::file_inspect_modal(s, t),
+        ModalKind::Settings => settings::settings_modal(s, t),
         ModalKind::Confirm => confirm_modal(s, t),
     }
 }
