@@ -75,19 +75,37 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     match s.settings_tab {
         SettingsTab::Git => {
             panel = panel
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.tabGitDesc")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabGitDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(
                     row()
                         .w_full()
+                        .min_w(0.0)
                         .flex_wrap()
                         .justify_between()
                         .items_center()
                         .gap(6.0)
                         .child(
                             col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .shrink()
                                 .gap(2.0)
                                 .child(text(s.i18n.t(s.locale, "wsModal.settings.localRepoSection")).font(type_::TITLE).color(c(t.text)))
-                                .child(text(s.i18n.t(s.locale, "wsModal.settings.localRepoHint")).font(type_::LABEL).color(c(t.text_muted))),
+                                .child(
+                                    text(s.i18n.t(s.locale, "wsModal.settings.localRepoHint"))
+                                        .font(type_::LABEL)
+                                        .color(c(t.text_muted))
+                                        .w_full()
+                                        .min_w(0.0)
+                                        .wrap(),
+                                ),
                         )
                         .child(if s.active_account.is_some() {
                             secondary_btn("settings-sync-author", s.i18n.t(s.locale, "wsModal.auth.applyToRepoBtn"), t)
@@ -161,7 +179,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .gap(2.0)
                         .border_sides([1.0, 0.0, 0.0, 0.0], c(t.border_muted))
                         .child(text(s.i18n.t(s.locale, "wsModal.settings.globalGitSection")).font(type_::TITLE).color(c(t.text)))
-                        .child(text(s.i18n.t(s.locale, "wsModal.settings.globalGitHint")).font(type_::LABEL).color(c(t.text_muted))),
+                        .child(
+                            text(s.i18n.t(s.locale, "wsModal.settings.globalGitHint"))
+                                .font(type_::LABEL)
+                                .color(c(t.text_muted))
+                                .w_full()
+                                .min_w(0.0)
+                                .wrap(),
+                        ),
                 )
                 .child(text(s.i18n.t(s.locale, "wsModal.settings.globalNameLabel")).font(type_::LABEL).color(c(t.text_muted)))
                 .child(input_box(
@@ -212,7 +237,10 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .child(
                             text(s.i18n.t(s.locale, "wsModal.settings.autoRefreshLocalDesc"))
                                 .font(type_::LABEL)
-                                .color(c(t.text_muted)),
+                                .color(c(t.text_muted))
+                                .w_full()
+                                .min_w(0.0)
+                                .wrap(),
                         ),
                 );
         }
@@ -324,8 +352,22 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .border(1.0, c(t.border_muted));
             if is_system_ed {
                 ed_status = ed_status
-                    .child(text(s.i18n.t(s.locale, "wsModal.settings.editorSystemDesc")).font(type_::LABEL).color(c(t.text)))
-                    .child(text(s.i18n.t(s.locale, "wsModal.settings.editorSystemNoteFolder")).font(type_::LABEL).color(c(t.text_muted)));
+                    .child(
+                        text(s.i18n.t(s.locale, "wsModal.settings.editorSystemDesc"))
+                            .font(type_::LABEL)
+                            .color(c(t.text))
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap(),
+                    )
+                    .child(
+                        text(s.i18n.t(s.locale, "wsModal.settings.editorSystemNoteFolder"))
+                            .font(type_::LABEL)
+                            .color(c(t.text_muted))
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap(),
+                    );
             } else if let Some(ed) = matched_ed {
                 let mut badge_row = row().gap(6.0).items_center();
                 badge_row = badge_row.child(badge_pill(
@@ -366,17 +408,34 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     ed_status = ed_status.child(
                         text(s.i18n.t(s.locale, "wsModal.settings.editorNotInstalledHint"))
                             .font(type_::LABEL)
-                            .color(c(t.warning)),
+                            .color(c(t.warning))
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap(),
                     );
                 }
             } else {
                 ed_status = ed_status
                     .child(text(s.i18n.t(s.locale, "wsModal.settings.editorStatusCustom")).font(type_::LABEL).color(c(t.text_accent)))
-                    .child(text(s.i18n.t(s.locale, "wsModal.settings.editorCustomDesc")).font(type_::LABEL).color(c(t.text_muted)));
+                    .child(
+                        text(s.i18n.t(s.locale, "wsModal.settings.editorCustomDesc"))
+                            .font(type_::LABEL)
+                            .color(c(t.text_muted))
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap(),
+                    );
             }
 
             panel = panel
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.tabAppearanceDesc")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabAppearanceDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(text(s.i18n.t(s.locale, "wsModal.settings.languageLabel")).font(type_::LABEL).color(c(t.text)))
                 .child(
                     row()
@@ -466,7 +525,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         }
         SettingsTab::Safety => {
             panel = panel
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.tabSafetyDesc")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabSafetyDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(text(s.i18n.t(s.locale, "wsModal.settings.safetySection")).font(type_::TITLE).color(c(t.text)))
                 .child(checkbox_row(
                     "safety-confirm-discard",
@@ -478,7 +544,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         s.persist_prefs();
                     },
                 ))
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.confirmDiscardHint")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.confirmDiscardHint"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(checkbox_row(
                     "safety-confirm-force",
                     s.i18n.t(s.locale, "wsModal.settings.confirmForcePushLabel"),
@@ -489,7 +562,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         s.persist_prefs();
                     },
                 ))
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.confirmForcePushHint")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.confirmForcePushHint"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(checkbox_row(
                     "safety-desktop-notif",
                     s.i18n.t(s.locale, "wsModal.settings.desktopNotifLabel"),
@@ -500,7 +580,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         s.persist_prefs();
                     },
                 ))
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.desktopNotifHint")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.desktopNotifHint"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(
                     col()
                         .w_full()
@@ -508,7 +595,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .gap(2.0)
                         .border_sides([1.0, 0.0, 0.0, 0.0], c(t.border_muted))
                         .child(text(s.i18n.t(s.locale, "wsModal.settings.autofetchSection")).font(type_::TITLE).color(c(t.text)))
-                        .child(text(s.i18n.t(s.locale, "wsModal.settings.autofetchHint")).font(type_::LABEL).color(c(t.text_muted))),
+                        .child(
+                            text(s.i18n.t(s.locale, "wsModal.settings.autofetchHint"))
+                                .font(type_::LABEL)
+                                .color(c(t.text_muted))
+                                .w_full()
+                                .min_w(0.0)
+                                .wrap(),
+                        ),
                 )
                 .child(
                     row()
@@ -565,7 +659,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 format!("{} · {} · {}", rt.os, rt.arch, rt.install_mode)
             });
             panel = panel
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.tabUpdatesDesc")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabUpdatesDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(text(s.i18n.t(s.locale, "wsModal.settings.updatesSection")).font(type_::TITLE).color(c(t.text)))
                 .child(
                     row()
@@ -802,7 +903,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 None
             };
             panel = panel
-                .child(text(s.i18n.t(s.locale, "wsModal.settings.tabAiDesc")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabAiDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(text(s.i18n.t(s.locale, "ai.providerKindLabel")).font(type_::LABEL).color(c(t.text)))
                 .child(
                     row()
@@ -829,7 +937,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     false,
                     t,
                 ))
-                .child(text(s.i18n.t(s.locale, "ai.endpointHint")).font(type_::LABEL).color(c(t.text_muted)))
+                .child(
+                    text(s.i18n.t(s.locale, "ai.endpointHint"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(text(s.i18n.t(s.locale, "ai.modelLabel")).font(type_::LABEL).color(c(t.text_muted)))
                 .child(input_box(
                     forge_text_input(

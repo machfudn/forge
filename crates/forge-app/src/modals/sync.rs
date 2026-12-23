@@ -79,7 +79,14 @@ pub fn pull_message_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
     let body = col()
         .w_full()
         .gap(10.0)
-        .child(text(s.i18n.t(s.locale, "pullMessageModal.hint")).font(type_::BODY).color(c(t.text_muted)))
+        .child(
+            text(s.i18n.t(s.locale, "pullMessageModal.hint"))
+                .font(type_::BODY)
+                .color(c(t.text_muted))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
         .child(dropdown_trigger(
             "pull-msg-branch-dd",
             DropdownId::PullMessageBranch,
@@ -154,9 +161,30 @@ pub fn saml_auth_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(text(s.i18n.t(s.locale, "samlModal.explanation")).font(type_::BODY).color(c(t.text)).grow(1.0).wrap()),
         )
         .child(text(s.i18n.t(s.locale, "samlModal.stepsTitle")).font(type_::TITLE).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "samlModal.step1")).font(type_::BODY).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "samlModal.step2")).font(type_::BODY).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "samlModal.step3")).font(type_::BODY).color(c(t.text)))
+        .child(
+            text(s.i18n.t(s.locale, "samlModal.step1"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            text(s.i18n.t(s.locale, "samlModal.step2"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            text(s.i18n.t(s.locale, "samlModal.step3"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
         .child(
             secondary_btn("saml-open-tokens", s.i18n.t(s.locale, "samlModal.openSettingsBtn"), t)
                 .on_press(|_s: &mut ForgeAppState| {
@@ -255,9 +283,30 @@ pub fn workflow_scope_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(text(s.i18n.t(s.locale, "workflowModal.explanation")).font(type_::BODY).color(c(t.text)).grow(1.0).wrap()),
         )
         .child(text(s.i18n.t(s.locale, "workflowModal.stepsTitle")).font(type_::TITLE).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "workflowModal.step1")).font(type_::BODY).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "workflowModal.step2Classic")).font(type_::BODY).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "workflowModal.step2FineGrained")).font(type_::BODY).color(c(t.text)))
+        .child(
+            text(s.i18n.t(s.locale, "workflowModal.step1"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            text(s.i18n.t(s.locale, "workflowModal.step2Classic"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            text(s.i18n.t(s.locale, "workflowModal.step2FineGrained"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
         .child(
             secondary_btn("wf-open-tokens", s.i18n.t(s.locale, "workflowModal.openGithubTokens"), t)
                 .on_press(|_s: &mut ForgeAppState| {

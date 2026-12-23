@@ -710,14 +710,20 @@ pub fn branch_modal(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             preview_pane = preview_pane.child(
                 text(s.i18n.t(s.locale, "branchModal.previewHint"))
                     .font(type_::LABEL)
-                    .color(c(t.text_muted)),
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
             );
         }
     } else {
         preview_pane = preview_pane.child(
             text(s.i18n.t(s.locale, "branchModal.previewHint"))
                 .font(type_::LABEL)
-                .color(c(t.text_muted)),
+                .color(c(t.text_muted))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
         );
     }
 

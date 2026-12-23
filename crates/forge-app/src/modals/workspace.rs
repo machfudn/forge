@@ -649,7 +649,14 @@ pub fn init_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .on_press(|s: &mut ForgeAppState| s.init_object_format = "sha256".into()),
                 ),
         )
-        .child(text(s.i18n.t(s.locale, "wsModal.init.objectFormatHint")).font(type_::LABEL).color(c(t.text_muted)))
+        .child(
+            text(s.i18n.t(s.locale, "wsModal.init.objectFormatHint"))
+                .font(type_::LABEL)
+                .color(c(t.text_muted))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
         .child(text(s.i18n.t(s.locale, "app.onboarding.remoteUrlOptional")).font(type_::LABEL).color(c(t.text)))
         .child(input_box(
             forge_text_input(
@@ -729,7 +736,14 @@ pub fn publish_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         .w_full()
         .min_w(0.0)
         .gap(10.0)
-        .child(text(s.i18n.t(s.locale, "wsModal.publish.intro")).font(type_::BODY).color(c(t.text_muted)));
+        .child(
+            text(s.i18n.t(s.locale, "wsModal.publish.intro"))
+                .font(type_::BODY)
+                .color(c(t.text_muted))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        );
 
     let selected_acc = s
         .selected_publish_account_id
@@ -777,10 +791,18 @@ pub fn publish_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .padding(10.0)
                 .justify_between()
                 .items_center()
+                .gap(8.0)
                 .radius(t.radius_sm)
                 .fill(c(t.warn_bg))
                 .border(1.0, c(t.warn_border))
-                .child(text(s.i18n.t(s.locale, "wsModal.publish.noAccountNotice")).font(type_::BODY).color(c(t.warning)))
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.publish.noAccountNotice"))
+                        .font(type_::BODY)
+                        .color(c(t.warning))
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(
                     secondary_btn("pub-connect-acc", s.i18n.t(s.locale, "wsModal.publish.connectAccountBtn"), t)
                         .on_press(|s: &mut ForgeAppState| s.open_accounts_modal()),
@@ -1834,10 +1856,18 @@ pub fn accounts_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             .padding(8.0)
                             .justify_between()
                             .items_center()
+                            .gap(8.0)
                             .radius(t.radius_sm)
                             .fill(c(t.warn_bg))
                             .border(1.0, c(t.warn_border))
-                            .child(text(s.i18n.t(s.locale, "wsModal.auth.ssoNotice")).font(type_::LABEL).color(c(t.warning)))
+                            .child(
+                                text(s.i18n.t(s.locale, "wsModal.auth.ssoNotice"))
+                                    .font(type_::LABEL)
+                                    .color(c(t.warning))
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .wrap(),
+                            )
                             .child(
                                 secondary_btn(
                                     "auth-sso-btn",
@@ -1935,7 +1965,10 @@ pub fn accounts_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             .child(
                                 text(s.i18n.t(s.locale, "wsModal.auth.enterCodePrompt"))
                                     .font(type_::LABEL)
-                                    .color(c(t.text)),
+                                    .color(c(t.text))
+                                    .w_full()
+                                    .min_w(0.0)
+                                    .wrap(),
                             )
                             .child(
                                 row()
@@ -2731,7 +2764,14 @@ pub fn large_file_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(icon(Icon::AlertTriangle, 16.0, t.warning))
                 .child(text(s.i18n.t(s.locale, "largeFileModal.explanation")).font(type_::BODY).color(c(t.text)).grow(1.0).wrap()),
         )
-        .child(text(s.i18n.t(s.locale, "largeFileModal.option1Desc")).font(type_::BODY).color(c(t.text)))
+        .child(
+            text(s.i18n.t(s.locale, "largeFileModal.option1Desc"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
         .child(input_box(
             forge_text_input(&s.modal_input_1_edit, "modal-input-1", "path/to/large-file.bin", 13.0, t)
                 .on_edit(|s: &mut ForgeAppState| &mut s.modal_input_1_edit),
@@ -2777,8 +2817,22 @@ pub fn secret_protection_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(text(s.i18n.t(s.locale, "secretModal.explanation")).font(type_::BODY).color(c(t.text)).grow(1.0).wrap()),
         )
         .child(text(s.i18n.t(s.locale, "secretModal.howToFixTitle")).font(type_::TITLE).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "secretModal.option1")).font(type_::BODY).color(c(t.text)))
-        .child(text(s.i18n.t(s.locale, "secretModal.option2")).font(type_::BODY).color(c(t.text)));
+        .child(
+            text(s.i18n.t(s.locale, "secretModal.option1"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            text(s.i18n.t(s.locale, "secretModal.option2"))
+                .font(type_::BODY)
+                .color(c(t.text))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
+        );
 
     modal_frame(
         "secret-protection",
