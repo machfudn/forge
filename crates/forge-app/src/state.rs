@@ -852,6 +852,9 @@ pub struct ForgeAppState {
     pub oauth_client_id_edit: rune::TextEdit,
     pub oauth_device_flow: Option<DeviceFlowInit>,
     pub oauth_last_poll: std::time::Instant,
+    pub local_repo_fingerprint: Option<u64>,
+    pub last_local_watch_check: std::time::Instant,
+    pub pending_auto_refresh_at: Option<std::time::Instant>,
     pub oauth_copied: bool,
     pub detected_local_sessions: Vec<DetectedSession>,
     pub scanning_local_sessions: bool,
@@ -1197,6 +1200,9 @@ impl Default for ForgeAppState {
             oauth_client_id_edit: rune::TextEdit::default(),
             oauth_device_flow: None,
             oauth_last_poll: std::time::Instant::now(),
+            local_repo_fingerprint: None,
+            last_local_watch_check: std::time::Instant::now(),
+            pending_auto_refresh_at: None,
             oauth_copied: false,
             detected_local_sessions: Vec::new(),
             scanning_local_sessions: false,
@@ -1472,6 +1478,8 @@ impl ForgeAppState {
         self.files_revision = self.files_revision.wrapping_add(1);
         self.commits_revision = self.commits_revision.wrapping_add(1);
         self.branch_preview_cache.clear();
+        self.local_repo_fingerprint = compute_local_repo_fingerprint(&self.repo_path);
+        self.pending_auto_refresh_at = None;
         self.refresh_check_runs_async();
 
         self.selected_file = snap.selected_file.clone();
@@ -2748,6 +2756,42 @@ impl ForgeAppState {
                     changed = true;
                 } else {
                     tx.wake_after(exp.saturating_duration_since(now));
+                }
+            }
+        }
+        if self.prefs.auto_refresh_local && !self.repo_path.is_empty() && self.repo_status.is_some() {
+            let now = std::time::Instant::now();
+            const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(750);
+            const DEBOUNCE_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
+            if let Some(fire_at) = self.pending_auto_refresh_at {
+                if now >= fire_at {
+                    self.pending_auto_refresh_at = None;
+                    self.local_repo_fingerprint = compute_local_repo_fingerprint(&self.repo_path);
+                    self.refresh_repo_async();
+                    changed = true;
+                } else {
+                    tx.wake_after(fire_at.saturating_duration_since(now));
+                }
+            } else {
+                let elapsed = now.saturating_duration_since(self.last_local_watch_check);
+                if elapsed >= CHECK_INTERVAL {
+                    self.last_local_watch_check = now;
+                    let fp = compute_local_repo_fingerprint(&self.repo_path);
+                    match (self.local_repo_fingerprint, fp) {
+                        (None, Some(new_fp)) => {
+                            self.local_repo_fingerprint = Some(new_fp);
+                        }
+                        (Some(old_fp), Some(new_fp)) if old_fp != new_fp => {
+                            let fire_at = now + DEBOUNCE_DELAY;
+                            self.pending_auto_refresh_at = Some(fire_at);
+                            tx.wake_after(DEBOUNCE_DELAY);
+                        }
+                        _ => {}
+                    }
+                    tx.wake_after(CHECK_INTERVAL);
+                } else {
+                    tx.wake_after(CHECK_INTERVAL.saturating_sub(elapsed));
                 }
             }
         }
@@ -5118,4 +5162,61 @@ mod status_tooltip_tests {
         let b = history_col_order_key(&["graph", "commit", "changes", "author", "sha", "date"]);
         assert_ne!(a, b);
     }
+}
+
+/// Computes a lightweight metadata fingerprint of local `.git` files (HEAD, index, refs, logs)
+/// without spawning any `git` subprocess. Used for realtime auto-refresh detection.
+pub fn compute_local_repo_fingerprint(repo: &str) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if repo.trim().is_empty() {
+        return None;
+    }
+    let git_dir = std::path::Path::new(repo).join(".git");
+    let resolved_git_dir = if git_dir.is_dir() {
+        git_dir
+    } else if git_dir.is_file() {
+        let content = std::fs::read_to_string(&git_dir).ok()?;
+        let rest = content.trim().strip_prefix("gitdir:")?.trim();
+        let p = std::path::Path::new(rest);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::path::Path::new(repo).join(p)
+        }
+    } else {
+        return None;
+    };
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let hash_file = |h: &mut std::collections::hash_map::DefaultHasher, path: &std::path::Path| {
+        path.hash(h);
+        if let Ok(meta) = std::fs::metadata(path) {
+            meta.len().hash(h);
+            if let Ok(mod_t) = meta.modified() {
+                if let Ok(dur) = mod_t.duration_since(std::time::UNIX_EPOCH) {
+                    dur.as_nanos().hash(h);
+                }
+            }
+        }
+    };
+
+    for rel in ["HEAD", "index", "packed-refs", "logs/HEAD"] {
+        hash_file(&mut hasher, &resolved_git_dir.join(rel));
+    }
+
+    let hash_dir_shallow =
+        |h: &mut std::collections::hash_map::DefaultHasher, dir: &std::path::Path| {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                let mut paths: Vec<std::path::PathBuf> =
+                    entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                paths.sort();
+                for p in paths {
+                    hash_file(h, &p);
+                }
+            }
+        };
+
+    hash_dir_shallow(&mut hasher, &resolved_git_dir.join("refs/heads"));
+    hash_dir_shallow(&mut hasher, &resolved_git_dir.join("refs/tags"));
+    Some(hasher.finish())
 }

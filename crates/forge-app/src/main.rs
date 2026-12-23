@@ -1876,6 +1876,8 @@ mod tests {
             author: "Dev".into(),
             author_email: "dev@example.com".into(),
             date: "2026-12-20".into(),
+            insertions: 0,
+            deletions: 0,
             files: vec![],
         });
         let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
@@ -2881,10 +2883,14 @@ mod tests {
             author: "Dev".into(),
             author_email: "dev@example.com".into(),
             date: "2026-12-21 10:00:00".into(),
+            insertions: 0,
+            deletions: 0,
             files: vec![forge_core::git::CommitChangedFile {
                 path: "src/lib.rs".into(),
                 status_code: "A".into(),
                 old_path: None,
+                insertions: None,
+                deletions: None,
             }],
         });
         state.selected_commit_file = Some("src/lib.rs".into());
@@ -3310,6 +3316,8 @@ mod tests {
             author: "Dev".into(),
             author_email: "dev@example.com".into(),
             date: "2026-12-22 09:00:00 +0700".into(),
+            insertions: 0,
+            deletions: 0,
             files: vec![],
         });
 
@@ -3744,6 +3752,8 @@ mod tests {
                 date: "2026-12-20".into(),
                 summary: long_summary.into(),
                 description: "Bumps dependencies.".into(),
+                insertions: 0,
+                deletions: 0,
                 files: vec![],
             });
 
@@ -3871,10 +3881,14 @@ mod tests {
                 date: "2026-12-22".into(),
                 summary: "feat: update app icon".into(),
                 description: String::new(),
+                insertions: 0,
+                deletions: 0,
                 files: vec![forge_core::git::CommitChangedFile {
                     path: "assets/icon.svg".into(),
                     old_path: None,
                     status_code: "M".into(),
+                    insertions: None,
+                    deletions: None,
                 }],
             });
             s.selected_commit_file = Some("assets/icon.svg".into());

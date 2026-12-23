@@ -36,7 +36,7 @@ pub fn control_btn(
     active: bool,
     t: ForgeTokens,
 ) -> El {
-    control_btn_opt_icon(key, None, label, active, t)
+    control_btn_opt_icon(key, None, label, active, false, t)
 }
 
 pub fn control_btn_tooltip(
@@ -46,7 +46,7 @@ pub fn control_btn_tooltip(
     tooltip: impl Into<String>,
     t: ForgeTokens,
 ) -> El {
-    control_btn_opt_icon(key, None, label, active, t).help(tooltip.into())
+    control_btn_opt_icon(key, None, label, active, false, t).help(tooltip.into())
 }
 
 pub fn control_btn_icon(
@@ -56,7 +56,18 @@ pub fn control_btn_icon(
     active: bool,
     t: ForgeTokens,
 ) -> El {
-    control_btn_opt_icon(key, Some(ic), label, active, t)
+    control_btn_opt_icon(key, Some(ic), label, active, false, t)
+}
+
+pub fn control_btn_icon_disabled(
+    key: impl Into<String>,
+    ic: Icon,
+    label: impl Into<String>,
+    active: bool,
+    disabled: bool,
+    t: ForgeTokens,
+) -> El {
+    control_btn_opt_icon(key, Some(ic), label, active, disabled, t)
 }
 
 fn control_btn_opt_icon(
@@ -64,29 +75,49 @@ fn control_btn_opt_icon(
     ic: Option<Icon>,
     label: impl Into<String>,
     active: bool,
+    disabled: bool,
     t: ForgeTokens,
 ) -> El {
-    let bg = if active {
+    let bg = if disabled {
+        c(t.bg_subtle)
+    } else if active {
         c(t.bg_selected)
     } else {
         c(t.surface_elevated)
     };
-    let fg_rgba = if active { t.text_accent } else { t.text };
+    let fg_rgba = if disabled {
+        t.text_muted
+    } else if active {
+        t.text_accent
+    } else {
+        t.text
+    };
     let fg = c(fg_rgba);
-    let border_col = if active { c(t.accent) } else { c(t.border) };
+    let border_col = if disabled {
+        c(t.border_muted)
+    } else if active {
+        c(t.accent)
+    } else {
+        c(t.border)
+    };
     let mut box_el = el()
         .key(key.into())
         .px(10.0)
         .py(5.0)
         .radius(t.radius_sm)
         .fill(bg)
-        .hover_fill(if active { c(t.bg_selected) } else { c(t.bg_subtle) })
-        .hover_border(c(t.border_strong))
         .border(t.control_border_width, border_col)
-        .cursor(Cursor::Pointer)
-        .focusable(true);
-    if active && t.hard_shadow {
-        box_el = with_shadow(box_el, t, t.shadow_sm_offset);
+        .focusable(!disabled);
+    if disabled {
+        box_el = box_el.disabled(true).opacity(0.55).cursor(Cursor::NotAllowed);
+    } else {
+        box_el = box_el
+            .hover_fill(if active { c(t.bg_selected) } else { c(t.bg_subtle) })
+            .hover_border(c(t.border_strong))
+            .cursor(Cursor::Pointer);
+        if active && t.hard_shadow {
+            box_el = with_shadow(box_el, t, t.shadow_sm_offset);
+        }
     }
     if let Some(ic_kind) = ic {
         box_el.child(
@@ -322,11 +353,11 @@ pub fn badge_pill(
         .min_w(0.0)
         .max_w(220.0)
         .shrink()
-        .h(19.0)
+        .h(20.0)
         .px(6.0)
+        .py(2.0)
         .items_center()
         .justify_center()
-        .clip_soft(0.0)
         .radius(t.radius_sm)
         .fill(c(bg))
         .border(1.0, c(border_col))
@@ -396,11 +427,11 @@ pub fn graph_ref_badge_capped(
         .max_w(max_w)
         .min_w(0.0)
         .shrink()
-        .h(19.0)
+        .h(20.0)
         .px(6.0)
+        .py(2.0)
         .gap(3.5)
         .items_center()
-        .clip_soft(0.0)
         .radius(t.radius_sm)
         .fill(c(bg))
         .border(if is_current { 1.5 } else { 1.0 }, c(border))

@@ -188,7 +188,33 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .on_edit(|s: &mut ForgeAppState| &mut s.settings_global_email_edit),
                     false,
                     t,
-                ));
+                ))
+                .child(
+                    col()
+                        .w_full()
+                        .gap(4.0)
+                        .pt(6.0)
+                        .border_sides([t.panel_border_width, 0.0, 0.0, 0.0], c(t.border_muted))
+                        .child(
+                            checkbox_row(
+                                "settings-auto-refresh-local",
+                                s.i18n.t(s.locale, "wsModal.settings.autoRefreshLocal"),
+                                s.prefs.auto_refresh_local,
+                                t,
+                                |s: &mut ForgeAppState| {
+                                    s.prefs.auto_refresh_local = !s.prefs.auto_refresh_local;
+                                    s.pending_auto_refresh_at = None;
+                                    s.local_repo_fingerprint = crate::state::compute_local_repo_fingerprint(&s.repo_path);
+                                    s.persist_prefs();
+                                },
+                            ),
+                        )
+                        .child(
+                            text(s.i18n.t(s.locale, "wsModal.settings.autoRefreshLocalDesc"))
+                                .font(type_::LABEL)
+                                .color(c(t.text_muted)),
+                        ),
+                );
         }
         SettingsTab::Appearance => {
             let mut skin_grid = row().w_full().flex_wrap().gap(8.0);

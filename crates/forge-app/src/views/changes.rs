@@ -2,7 +2,7 @@ use crate::components::context_menu::open_file_context_menu;
 use crate::components::dropdown::dropdown_trigger;
 use crate::components::icons::{icon, Icon};
 use crate::components::{
-    badge_pill, checkbox_row, control_btn, control_btn_icon, danger_btn, file_status_badge,
+    badge_pill, checkbox_row, control_btn, control_btn_icon_disabled, danger_btn, file_status_badge,
     forge_multiline_input, forge_text_input, icon_btn, input_box, multiline_input_box_keyed,
     primary_btn, secondary_btn, with_shadow,
 };
@@ -586,8 +586,18 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     )
                     .on_press(|s: &mut ForgeAppState| s.show_description = !s.show_description),
                 )
-                .child(
-                    control_btn_icon(
+                .child({
+                    let ai_configured = s
+                        .ai_config
+                        .as_ref()
+                        .is_some_and(|c| !c.endpoint.trim().is_empty() && !c.model.trim().is_empty());
+                    let ai_disabled = !ai_configured || s.ai_loading;
+                    let ai_tip = if !ai_configured {
+                        s.i18n.t(s.locale, "ai.configureHint")
+                    } else {
+                        s.i18n.t(s.locale, "ai.generateCommitTitle")
+                    };
+                    let mut btn = control_btn_icon_disabled(
                         "ai-commit-btn",
                         Icon::Sparkles,
                         if s.ai_loading {
@@ -596,23 +606,18 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                             s.i18n.t(s.locale, "ai.generateCommitBtn")
                         },
                         s.ai_loading,
+                        ai_disabled,
                         t,
                     )
-                    .on_press(|s: &mut ForgeAppState| {
-                        let waker = s.ui_waker.clone();
-                        let configured = s
-                            .ai_config
-                            .as_ref()
-                            .is_some_and(|c| !c.endpoint.trim().is_empty() && !c.model.trim().is_empty());
-                        if configured {
+                    .help(ai_tip);
+                    if !ai_disabled {
+                        btn = btn.on_press(|s: &mut ForgeAppState| {
+                            let waker = s.ui_waker.clone();
                             s.start_ai_task_async("commit_message", "", true, waker);
-                        } else {
-                            let err = s.i18n.t(s.locale, "ai.errors.endpointEmpty").to_string();
-                            s.set_status(err, true);
-                            s.open_settings_modal(crate::state::SettingsTab::Ai);
-                        }
-                    }),
-                )
+                        });
+                    }
+                    btn
+                })
                 .child(
                     control_btn(
                         "commit-coauthor-toggle",

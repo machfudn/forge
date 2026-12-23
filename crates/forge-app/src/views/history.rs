@@ -295,9 +295,9 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         let mut commit_cell = row()
             .key(format!("history-commit-cell-{idx}"))
             .grow(1.0)
+            .h_full()
             .min_w(0.0)
             .shrink()
-            .clip_soft(0.0)
             .gap(5.0)
             .items_center();
         let max_visible_badges = if win_w < 680.0 { 1 } else { 2 };
@@ -800,7 +800,28 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                     .child(text(dir_p.to_string()).font(type_::LABEL).color(c(t.text_muted)).min_w(0.0).shrink().truncate())
                                     .child(text(file_p.to_string()).font(type_::BODY).color(c(t.text)).min_w(0.0).shrink().truncate()),
                             )
-                            .child(file_status_badge(&cf.status_code, false, t)),
+                            .child({
+                                let mut file_stats = row().shrink_by(0.0).gap(3.0).items_center();
+                                if let Some(ins) = cf.insertions {
+                                    if ins > 0 {
+                                        file_stats = file_stats.child(
+                                            badge_pill(format!("+{ins}"), t.diff_add_bg, t.diff_add_text, t.border_muted, t)
+                                                .key(format!("commit-file-add-{i}"))
+                                                .shrink_by(0.0),
+                                        );
+                                    }
+                                }
+                                if let Some(del) = cf.deletions {
+                                    if del > 0 {
+                                        file_stats = file_stats.child(
+                                            badge_pill(format!("-{del}"), t.diff_del_bg, t.diff_del_text, t.border_muted, t)
+                                                .key(format!("commit-file-del-{i}"))
+                                                .shrink_by(0.0),
+                                        );
+                                    }
+                                }
+                                file_stats.child(file_status_badge(&cf.status_code, false, t))
+                            }),
                     );
                 }
             }
@@ -1471,6 +1492,23 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                 });
             }
             badges_row = badges_row.child(ci_pill);
+        }
+
+        if let Some(d) = &s.commit_detail {
+            if d.insertions > 0 {
+                badges_row = badges_row.child(
+                    badge_pill(format!("+{}", d.insertions), t.diff_add_bg, t.diff_add_text, t.border_muted, t)
+                        .key("commit-detail-total-add")
+                        .shrink_by(0.0),
+                );
+            }
+            if d.deletions > 0 {
+                badges_row = badges_row.child(
+                    badge_pill(format!("-{}", d.deletions), t.diff_del_bg, t.diff_del_text, t.border_muted, t)
+                        .key("commit-detail-total-del")
+                        .shrink_by(0.0),
+                );
+            }
         }
 
         let detail_header = col()
