@@ -1280,6 +1280,7 @@ impl ForgeAppState {
             set_text_edit(&mut state.ai_max_tokens_edit, &cfg.max_tokens.to_string());
         }
         state.try_open_startup_repo(".");
+        state.detect_editors_async();
         state
     }
 
@@ -4226,6 +4227,22 @@ impl ForgeAppState {
         });
     }
 
+    /// Resolves the configured external editor's friendly label, readiness, and localized tooltip.
+    pub fn external_editor_status(&self, has_target: bool) -> ExternalEditorStatus {
+        resolve_external_editor_status(
+            &self.prefs.external_editor,
+            &self.available_editors,
+            has_target,
+            &self.i18n,
+            self.locale,
+        )
+    }
+
+    /// Resolves whether AI is configured (endpoint + model + API key) and returns a localized tooltip.
+    pub fn ai_config_status(&self) -> (bool, String) {
+        resolve_ai_config_status(self.ai_config.as_ref(), &self.i18n, self.locale)
+    }
+
     pub fn preview_branch_async(&mut self, branch: &str) {
         let branch = branch.trim();
         if branch.is_empty()
@@ -4898,4 +4915,207 @@ pub fn load_compare_decoded_images(
         .as_deref()
         .and_then(|b| crate::utils::decode_image_bytes(b, &ext));
     (old_img, new_img)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalEditorStatus {
+    pub label: String,
+    pub is_ready: bool,
+    pub tooltip: String,
+}
+
+pub fn resolve_external_editor_status(
+    configured: &str,
+    available: &[AvailableEditor],
+    has_target: bool,
+    i18n: &I18n,
+    locale: Locale,
+) -> ExternalEditorStatus {
+    let raw = configured.trim();
+    let is_system = raw.is_empty() || raw.eq_ignore_ascii_case("system") || raw.eq_ignore_ascii_case("default");
+
+    let (label, is_installed, is_valid_custom) = if is_system {
+        (i18n.t(locale, "app.tooltip.editorSystemDefault").to_string(), true, true)
+    } else if let Some(ed) = available.iter().find(|e| e.id.eq_ignore_ascii_case(raw)) {
+        (ed.label.clone(), ed.is_installed, true)
+    } else {
+        // Not matched against known presets: treat as custom command/path
+        let valid = forge_core::system::validate_editor_command(raw).is_ok();
+        let exists = valid && (
+            if raw.contains('/') || raw.contains('\\') {
+                std::path::Path::new(raw).is_file()
+            } else {
+                // If editor discovery hasn't finished yet, don't falsely disable known presets
+                if available.is_empty() {
+                    true
+                } else {
+                    forge_core::system::find_executable(raw).is_some()
+                }
+            }
+        );
+        let friendly = std::path::Path::new(raw)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(raw)
+            .to_string();
+        (friendly, exists, valid)
+    };
+
+    if !has_target {
+        return ExternalEditorStatus {
+            label,
+            is_ready: false,
+            tooltip: i18n.t(locale, "app.tooltip.noRepo").to_string(),
+        };
+    }
+
+    if !is_valid_custom {
+        return ExternalEditorStatus {
+            label,
+            is_ready: false,
+            tooltip: i18n.t(locale, "app.tooltip.editorUnconfigured").to_string(),
+        };
+    }
+
+    if !is_installed {
+        return ExternalEditorStatus {
+            tooltip: i18n.t_with(locale, "app.tooltip.editorNotInstalled", &[("editor", &label)]),
+            label,
+            is_ready: false,
+        };
+    }
+
+    ExternalEditorStatus {
+        tooltip: i18n.t_with(locale, "app.tooltip.editorOpen", &[("editor", &label)]),
+        label,
+        is_ready: true,
+    }
+}
+
+pub fn resolve_ai_config_status(
+    config: Option<&AiConfigPublic>,
+    i18n: &I18n,
+    locale: Locale,
+) -> (bool, String) {
+    if let Some(cfg) = config {
+        let has_endpoint = !cfg.endpoint.trim().is_empty();
+        let has_model = !cfg.model.trim().is_empty();
+        if has_endpoint && has_model && cfg.has_api_key {
+            let tip = i18n.t_with(locale, "app.tooltip.aiReady", &[("model", cfg.model.trim())]);
+            return (true, tip);
+        }
+    }
+    (false, i18n.t(locale, "app.tooltip.aiNotConfigured").to_string())
+}
+
+/// Canonical key representing the active History column order for memoization.
+pub fn history_col_order_key(order: &[&str]) -> String {
+    order.join(",")
+}
+
+#[cfg(test)]
+mod status_tooltip_tests {
+    use super::*;
+
+    fn sample_editors() -> Vec<AvailableEditor> {
+        vec![
+            AvailableEditor {
+                id: "system".into(),
+                label: "Default Aplikasi Sistem".into(),
+                path: None,
+                is_installed: true,
+                is_detected: true,
+                supports_folders: true,
+            },
+            AvailableEditor {
+                id: "code".into(),
+                label: "Visual Studio Code".into(),
+                path: Some("code".into()),
+                is_installed: true,
+                is_detected: true,
+                supports_folders: true,
+            },
+            AvailableEditor {
+                id: "cursor".into(),
+                label: "Cursor".into(),
+                path: None,
+                is_installed: false,
+                is_detected: false,
+                supports_folders: true,
+            },
+        ]
+    }
+
+    #[test]
+    fn external_editor_status_system_default_is_ready() {
+        let i18n = I18n::new();
+        let st = resolve_external_editor_status("system", &sample_editors(), true, &i18n, Locale::En);
+        assert!(st.is_ready);
+        assert_eq!(st.label, "System Default");
+        assert_eq!(st.tooltip, "Open in System Default");
+
+        let st_id = resolve_external_editor_status("", &sample_editors(), true, &i18n, Locale::Id);
+        assert!(st_id.is_ready);
+        assert_eq!(st_id.label, "Default Sistem");
+        assert_eq!(st_id.tooltip, "Buka di Default Sistem");
+    }
+
+    #[test]
+    fn external_editor_status_installed_and_uninstalled_presets() {
+        let i18n = I18n::new();
+        let code = resolve_external_editor_status("code", &sample_editors(), true, &i18n, Locale::En);
+        assert!(code.is_ready);
+        assert_eq!(code.label, "Visual Studio Code");
+        assert_eq!(code.tooltip, "Open in Visual Studio Code");
+
+        let cursor = resolve_external_editor_status("cursor", &sample_editors(), true, &i18n, Locale::En);
+        assert!(!cursor.is_ready);
+        assert_eq!(cursor.label, "Cursor");
+        assert!(cursor.tooltip.contains("not installed"));
+    }
+
+    #[test]
+    fn external_editor_status_no_repo_and_invalid_custom() {
+        let i18n = I18n::new();
+        let no_repo = resolve_external_editor_status("code", &sample_editors(), false, &i18n, Locale::En);
+        assert!(!no_repo.is_ready);
+        assert_eq!(no_repo.tooltip, "Open a repository first");
+
+        let bad = resolve_external_editor_status("code && calc", &sample_editors(), true, &i18n, Locale::En);
+        assert!(!bad.is_ready);
+    }
+
+    #[test]
+    fn ai_config_status_requires_endpoint_model_and_key() {
+        let i18n = I18n::new();
+        assert!(!resolve_ai_config_status(None, &i18n, Locale::En).0);
+
+        let incomplete = AiConfigPublic {
+            provider_kind: AiProviderKind::OpenaiCompatible,
+            endpoint: "https://api.openai.com/v1".into(),
+            model: "gpt-4o-mini".into(),
+            system_prompt: String::new(),
+            max_tokens: 1200,
+            has_api_key: false,
+            api_key_preview: String::new(),
+            memory_only: false,
+        };
+        assert!(!resolve_ai_config_status(Some(&incomplete), &i18n, Locale::En).0);
+
+        let ready = AiConfigPublic {
+            has_api_key: true,
+            ..incomplete
+        };
+        let (ok, tip) = resolve_ai_config_status(Some(&ready), &i18n, Locale::En);
+        assert!(ok);
+        assert!(tip.contains("gpt-4o-mini"));
+    }
+
+    #[test]
+    fn history_col_order_key_changes_when_reordered() {
+        let a = history_col_order_key(&["graph", "commit", "changes", "author", "date", "sha"]);
+        let b = history_col_order_key(&["graph", "commit", "changes", "author", "sha", "date"]);
+        assert_ne!(a, b);
+    }
 }

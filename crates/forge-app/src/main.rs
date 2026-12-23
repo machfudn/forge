@@ -10,8 +10,8 @@ use components::dropdown::floating_dropdown_overlay;
 use components::icons::{icon, Icon};
 use components::{
     app_icon, avatar_chip, badge_pill, command_palette_overlay, context_menu_overlay, control_btn,
-    forge_text_input, icon_btn, input_box, primary_btn, provider_icon, round_pill, secondary_btn,
-    status_dot, with_shadow,
+    control_btn_tooltip, forge_text_input, icon_btn, input_box, primary_btn, provider_icon,
+    round_pill, secondary_btn, secondary_btn_tooltip, status_dot, with_shadow,
 };
 use forge_core::git::providers::HostingProvider;
 use forge_theme::ForgeTokens;
@@ -336,85 +336,145 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
 
         if s.hosting_web_url.is_some() || s.provider == "github" {
             header_right = header_right.child(
-                secondary_btn("pr-btn", s.i18n.t(s.locale, "app.prIssuesBtn"), t)
-                    .on_press(|s: &mut ForgeAppState| s.open_pr_modal(0)),
+                secondary_btn_tooltip(
+                    "pr-btn",
+                    s.i18n.t(s.locale, "app.prIssuesBtn"),
+                    s.i18n.t(s.locale, "app.prIssuesTooltip"),
+                    false,
+                    t,
+                )
+                .on_press(|s: &mut ForgeAppState| s.open_pr_modal(0)),
             );
         }
 
+        let (ai_ready, ai_tooltip) = s.ai_config_status();
+        let mut ai_btn = secondary_btn_tooltip("ai-toolbar-btn", "✦ AI", ai_tooltip, !ai_ready, t);
+        if ai_ready {
+            ai_btn = ai_btn.on_press(|s: &mut ForgeAppState| {
+                s.ai_task = "custom_ask".into();
+                s.active_modal = Some(ModalKind::AiAssistant);
+            });
+        }
+
+        let ed_status = s.external_editor_status(has_repo);
+        let mut quick_editor_btn = icon_btn(
+            "quick-editor-btn",
+            Icon::Code,
+            &ed_status.tooltip,
+            false,
+            !ed_status.is_ready,
+            t,
+        );
+        if ed_status.is_ready {
+            quick_editor_btn = quick_editor_btn.on_press(|s: &mut ForgeAppState| {
+                let ed = s.prefs.external_editor.trim().to_string();
+                let ed_opt = if ed.is_empty() || ed == "system" {
+                    None
+                } else {
+                    Some(ed.as_str())
+                };
+                if let Err(e) = forge_core::system::open_in_editor(&s.repo_path, ed_opt) {
+                    s.set_status(e, true);
+                }
+            });
+        }
+
+        let no_repo_tip = s.i18n.t(s.locale, "app.tooltip.noRepo");
+        let term_tip = if has_repo {
+            s.i18n.t(s.locale, "app.openInTerminal")
+        } else {
+            no_repo_tip
+        };
+        let mut quick_term_btn = icon_btn("quick-terminal-btn", Icon::Terminal, term_tip, false, !has_repo, t);
+        if has_repo {
+            quick_term_btn = quick_term_btn.on_press(|s: &mut ForgeAppState| {
+                if let Err(e) = forge_core::system::open_in_terminal(&s.repo_path) {
+                    s.set_status(e, true);
+                }
+            });
+        }
+
+        let fm_tip = if has_repo {
+            s.i18n.t(s.locale, "app.openInFileManager")
+        } else {
+            no_repo_tip
+        };
+        let mut quick_folder_btn = icon_btn("quick-folder-btn", Icon::Folder, fm_tip, false, !has_repo, t);
+        if has_repo {
+            quick_folder_btn = quick_folder_btn.on_press(|s: &mut ForgeAppState| {
+                if let Err(e) = forge_core::system::open_in_file_manager(&s.repo_path) {
+                    s.set_status(e, true);
+                }
+            });
+        }
+
+        let stash_tip = if has_repo {
+            s.i18n.t(s.locale, "app.manageStash")
+        } else {
+            no_repo_tip
+        };
+        let mut quick_stash_btn = icon_btn("quick-stash-btn", Icon::Archive, stash_tip, false, !has_repo, t);
+        if has_repo {
+            quick_stash_btn = quick_stash_btn.on_press(|s: &mut ForgeAppState| {
+                s.modal_error = None;
+                s.active_modal = Some(ModalKind::StashPrompt);
+            });
+        }
+
+        let refresh_tip = if has_repo {
+            s.i18n.t(s.locale, "app.refreshRepo")
+        } else {
+            no_repo_tip
+        };
+        let mut refresh_btn = icon_btn("refresh-repo-btn", Icon::Refresh, refresh_tip, false, !has_repo, t);
+        if has_repo {
+            refresh_btn = refresh_btn.on_press(|s: &mut ForgeAppState| {
+                s.refresh_repo();
+                s.set_status("Refreshed repository", false);
+            });
+        }
+
+        let shortcut_label = format!("{}+K", platform::primary_modifier_label());
+        let cmd_palette_tip = s.i18n.t_with(
+            s.locale,
+            "app.tooltip.commandPalette",
+            &[("shortcut", &shortcut_label)],
+        );
+
         header_right = header_right
+            .child(ai_btn)
             .child(
-                secondary_btn("ai-toolbar-btn", "✦ AI", t).on_press(|s: &mut ForgeAppState| {
-                    s.ai_task = "custom_ask".into();
-                    s.active_modal = Some(ModalKind::AiAssistant);
-                }),
-            )
-            .child(
-                control_btn("terminal-toggle-btn", ">_", s.terminal_open, t)
-                    .on_press(|s: &mut ForgeAppState| s.terminal_open = !s.terminal_open),
-            )
-            .child(
-                secondary_btn(
-                    "cmd-palette-btn",
-                    format!("{}+K", platform::primary_modifier_label()),
+                control_btn_tooltip(
+                    "terminal-toggle-btn",
+                    ">_",
+                    s.terminal_open,
+                    s.i18n.t(s.locale, "app.tooltip.terminalToggle"),
                     t,
                 )
-                .on_press(|s: &mut ForgeAppState, tx: &mut Tx| {
-                    s.command_palette_open = !s.command_palette_open;
-                    if s.command_palette_open {
-                        crate::utils::set_text_edit(&mut s.command_query_edit, "");
-                        s.command_palette_highlight = 0;
-                        s.command_palette_filter = PaletteFilterTab::All;
-                        tx.focus_when_shown("cmd-palette-search", true);
-                    }
-                }),
+                .on_press(|s: &mut ForgeAppState| s.terminal_open = !s.terminal_open),
+            )
+            .child(
+                secondary_btn_tooltip("cmd-palette-btn", shortcut_label, cmd_palette_tip, false, t)
+                    .on_press(|s: &mut ForgeAppState, tx: &mut Tx| {
+                        s.command_palette_open = !s.command_palette_open;
+                        if s.command_palette_open {
+                            crate::utils::set_text_edit(&mut s.command_query_edit, "");
+                            s.command_palette_highlight = 0;
+                            s.command_palette_filter = PaletteFilterTab::All;
+                            tx.focus_when_shown("cmd-palette-search", true);
+                        }
+                    }),
             )
             .child(el().w(1.0).h(18.0).mx(2.0).fill(c(t.border_muted)))
-            .child(
-                icon_btn("quick-editor-btn", Icon::Code, "Open in editor", false, false, t).on_press(
-                    |s: &mut ForgeAppState| {
-                        let ed = s.prefs.external_editor.trim().to_string();
-                        let ed_opt = if ed.is_empty() || ed == "system" {
-                            None
-                        } else {
-                            Some(ed.as_str())
-                        };
-                        if let Err(e) = forge_core::system::open_in_editor(&s.repo_path, ed_opt) {
-                            s.set_status(e, true);
-                        }
-                    },
-                ),
-            )
-            .child(
-                icon_btn("quick-terminal-btn", Icon::Terminal, "Open in terminal", false, false, t).on_press(
-                    |s: &mut ForgeAppState| {
-                        if let Err(e) = forge_core::system::open_in_terminal(&s.repo_path) {
-                            s.set_status(e, true);
-                        }
-                    },
-                ),
-            )
-            .child(
-                icon_btn("quick-folder-btn", Icon::Folder, "Reveal in file manager", false, false, t).on_press(
-                    |s: &mut ForgeAppState| {
-                        if let Err(e) = forge_core::system::open_in_file_manager(&s.repo_path) {
-                            s.set_status(e, true);
-                        }
-                    },
-                ),
-            )
-            .child(
-                icon_btn("quick-stash-btn", Icon::Archive, "Manage stash", false, false, t).on_press(
-                    |s: &mut ForgeAppState| {
-                        s.modal_error = None;
-                        s.active_modal = Some(ModalKind::StashPrompt);
-                    },
-                ),
-            )
+            .child(quick_editor_btn)
+            .child(quick_term_btn)
+            .child(quick_folder_btn)
+            .child(quick_stash_btn)
             .child(
                 icon_btn(
                     "workspace-layout-dd",
                     Icon::Sliders,
-                    "Workspace layout",
+                    s.i18n.t(s.locale, "app.tooltip.workspaceLayout"),
                     s.open_dropdown == Some(DropdownId::WorkspaceSettings),
                     false,
                     t,
@@ -424,14 +484,7 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
                 })
                 .on_press(|s: &mut ForgeAppState| s.toggle_dropdown(DropdownId::WorkspaceSettings)),
             )
-            .child(
-                icon_btn("refresh-repo-btn", Icon::Refresh, "Refresh repository", false, false, t).on_press(
-                    |s: &mut ForgeAppState| {
-                        s.refresh_repo();
-                        s.set_status("Refreshed repository", false);
-                    },
-                ),
-            );
+            .child(refresh_btn);
 
         // Header Account Chip (avatar + provider icon parity)
         let account_chip = if let Some(acc) = &s.active_account {

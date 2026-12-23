@@ -177,27 +177,41 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
     if let Some(fp) = s.selected_file.clone() {
         let fp_copy = fp.clone();
         let fp_open = fp;
+        let ed_status = s.external_editor_status(true);
+        let mut open_btn = icon_btn(
+            "diff-open-editor-btn",
+            Icon::Code,
+            &ed_status.tooltip,
+            false,
+            !ed_status.is_ready,
+            t,
+        );
+        if ed_status.is_ready {
+            open_btn = open_btn.on_press(move |s: &mut ForgeAppState| {
+                let full = std::path::Path::new(&s.repo_path).join(&fp_open);
+                let ed = s.prefs.external_editor.trim().to_string();
+                let ed_opt = if ed.is_empty() || ed == "system" { None } else { Some(ed.as_str()) };
+                if let Err(e) = forge_core::system::open_in_editor(&full.to_string_lossy(), ed_opt) {
+                    s.set_status(e, true);
+                }
+            });
+        }
         title_actions = title_actions
             .child(
-                icon_btn("diff-copy-path-btn", Icon::Copy, "Copy file path", false, false, t).on_press(
-                    move |s: &mut ForgeAppState, tx: &mut Tx| {
-                        tx.copy(fp_copy.clone());
-                        s.set_status(format!("Copied path: {fp_copy}"), false);
-                    },
-                ),
+                icon_btn(
+                    "diff-copy-path-btn",
+                    Icon::Copy,
+                    s.i18n.t(s.locale, "app.tooltip.copyFilePath"),
+                    false,
+                    false,
+                    t,
+                )
+                .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
+                    tx.copy(fp_copy.clone());
+                    s.set_status(format!("Copied path: {fp_copy}"), false);
+                }),
             )
-            .child(
-                icon_btn("diff-open-editor-btn", Icon::Code, "Open in editor", false, false, t).on_press(
-                    move |s: &mut ForgeAppState| {
-                        let full = std::path::Path::new(&s.repo_path).join(&fp_open);
-                        let ed = s.prefs.external_editor.trim().to_string();
-                        let ed_opt = if ed.is_empty() || ed == "system" { None } else { Some(ed.as_str()) };
-                        if let Err(e) = forge_core::system::open_in_editor(&full.to_string_lossy(), ed_opt) {
-                            s.set_status(e, true);
-                        }
-                    },
-                ),
-            );
+            .child(open_btn);
     }
 
     let title_row = row()

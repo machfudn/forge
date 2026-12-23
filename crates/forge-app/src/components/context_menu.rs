@@ -59,12 +59,22 @@ pub fn open_file_context_menu(s: &mut ForgeAppState, path: &str, staged: bool, i
         disabled: false,
     });
     items.push(ContextMenuItem::Separator);
+    let ed_status = s.external_editor_status(!s.repo_path.is_empty());
+    let ed_label = if ed_status.is_ready {
+        s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &ed_status.label)])
+    } else {
+        format!(
+            "{} ({})",
+            s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &ed_status.label)]),
+            s.i18n.t(s.locale, "app.tooltip.editorNotInstalledShort")
+        )
+    };
     items.push(ContextMenuItem::Action {
         id: "file_open_editor".into(),
-        label: s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &s.prefs.external_editor)]),
+        label: ed_label,
         shortcut: None,
         danger: false,
-        disabled: false,
+        disabled: !ed_status.is_ready,
     });
 
     s.context_menu = ContextMenuState {
@@ -78,6 +88,16 @@ pub fn open_file_context_menu(s: &mut ForgeAppState, path: &str, staged: bool, i
 }
 
 pub fn open_diff_context_menu(s: &mut ForgeAppState, path: &str, x: f32, y: f32) {
+    let ed_status = s.external_editor_status(!s.repo_path.is_empty());
+    let ed_label = if ed_status.is_ready {
+        s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &ed_status.label)])
+    } else {
+        format!(
+            "{} ({})",
+            s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &ed_status.label)]),
+            s.i18n.t(s.locale, "app.tooltip.editorNotInstalledShort")
+        )
+    };
     let items = vec![
         ContextMenuItem::Action {
             id: "diff_toggle_wrap".into(),
@@ -123,10 +143,10 @@ pub fn open_diff_context_menu(s: &mut ForgeAppState, path: &str, x: f32, y: f32)
         },
         ContextMenuItem::Action {
             id: "file_open_editor".into(),
-            label: s.i18n.t_with(s.locale, "ctx.common.openInEditor", &[("editor", &s.prefs.external_editor)]),
+            label: ed_label,
             shortcut: None,
             danger: false,
-            disabled: false,
+            disabled: !ed_status.is_ready,
         },
         ContextMenuItem::Separator,
         ContextMenuItem::Action {

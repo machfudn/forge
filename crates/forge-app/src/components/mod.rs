@@ -39,6 +39,16 @@ pub fn control_btn(
     control_btn_opt_icon(key, None, label, active, t)
 }
 
+pub fn control_btn_tooltip(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    active: bool,
+    tooltip: impl Into<String>,
+    t: ForgeTokens,
+) -> El {
+    control_btn_opt_icon(key, None, label, active, t).help(tooltip.into())
+}
+
 pub fn control_btn_icon(
     key: impl Into<String>,
     ic: Icon,
@@ -187,6 +197,22 @@ pub fn secondary_btn_state(
     )
 }
 
+pub fn secondary_btn_tooltip(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    tooltip: impl Into<String>,
+    disabled: bool,
+    t: ForgeTokens,
+) -> El {
+    let tip = tooltip.into();
+    let btn = secondary_btn_state(key, label, disabled, t);
+    if disabled {
+        el().shrink_by(0.0).cursor(Cursor::NotAllowed).help(tip).child(btn)
+    } else {
+        btn.help(tip)
+    }
+}
+
 pub fn icon_btn(
     key: impl Into<String>,
     ic: Icon,
@@ -227,17 +253,25 @@ pub fn icon_btn(
         .border(t.control_border_width, border_col)
         .focusable(!disabled);
     if disabled {
-        btn = btn.disabled(true).opacity(0.5).cursor(Cursor::NotAllowed);
-    } else {
-        if t.hard_shadow {
-            btn = with_shadow(btn, t, t.shadow_sm_offset);
-        }
         btn = btn
-            .hover_fill(if active { c(t.bg_selected) } else { c(t.bg_subtle) })
-            .hover_border(c(t.border_strong))
-            .cursor(Cursor::Pointer);
+            .disabled(true)
+            .opacity(0.5)
+            .cursor(Cursor::NotAllowed)
+            .child(icon(ic, 14.0, fg));
+        return el()
+            .shrink_by(0.0)
+            .cursor(Cursor::NotAllowed)
+            .help(a11y_label)
+            .child(btn);
     }
-    btn.child(icon(ic, 14.0, fg))
+    if t.hard_shadow {
+        btn = with_shadow(btn, t, t.shadow_sm_offset);
+    }
+    btn.hover_fill(if active { c(t.bg_selected) } else { c(t.bg_subtle) })
+        .hover_border(c(t.border_strong))
+        .cursor(Cursor::Pointer)
+        .help(a11y_label)
+        .child(icon(ic, 14.0, fg))
 }
 
 pub fn danger_btn(

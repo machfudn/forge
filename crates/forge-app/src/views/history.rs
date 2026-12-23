@@ -182,10 +182,11 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         );
 
     let col_order: Vec<&str> = if s.history_column_order.is_empty() {
-        vec!["graph", "commit", "changes", "author", "sha", "date"]
+        vec!["graph", "commit", "changes", "author", "date", "sha"]
     } else {
         s.history_column_order.iter().map(|k| k.as_str()).collect()
     };
+    let col_order_key = crate::state::history_col_order_key(&col_order);
 
     let mut table_header = row()
         .w_full()
@@ -269,6 +270,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             .hover_fill(c(t.bg_hover))
             .border(1.0, c(t.border))
             .cursor(Cursor::Pointer)
+            .help(s.i18n.t(s.locale, "app.tooltip.colSettings"))
             .on_drawn_layout(|s: &mut ForgeAppState, rect| {
                 s.set_dropdown_anchor(DropdownId::HistoryColSettings, rect);
             })
@@ -573,6 +575,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                     s.history_show_sha,
                                     s.history_show_changes,
                                     s.history_date_relative,
+                                    col_order_key.clone(),
                                 ),
                                 (
                                     win_w.to_bits(),
@@ -621,6 +624,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                 s.history_show_sha,
                 s.history_show_changes,
                 s.history_date_relative,
+                col_order_key.clone(),
             ),
             (s.skin as u8, s.theme_mode as u8, s.locale as u8),
         );
@@ -923,25 +927,41 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         if let Some(fp) = selected_cf_path.clone() {
             let fp_cp = fp.clone();
             let fp_ed = fp;
+            let ed_status = s.external_editor_status(true);
+            let mut open_btn = icon_btn(
+                "cdiff-open-editor-btn",
+                Icon::Code,
+                &ed_status.tooltip,
+                false,
+                !ed_status.is_ready,
+                t,
+            );
+            if ed_status.is_ready {
+                open_btn = open_btn.on_press(move |s: &mut ForgeAppState| {
+                    let full = std::path::Path::new(&s.repo_path).join(&fp_ed);
+                    let ed = s.prefs.external_editor.trim().to_string();
+                    let ed_opt = if ed.is_empty() || ed == "system" { None } else { Some(ed.as_str()) };
+                    if let Err(e) = forge_core::system::open_in_editor(&full.to_string_lossy(), ed_opt) {
+                        s.set_status(e, true);
+                    }
+                });
+            }
             diff_ctrls = diff_ctrls
                 .child(
-                    icon_btn("cdiff-copy-path-btn", Icon::Copy, "Copy file path", false, false, t)
-                        .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
-                            tx.copy(fp_cp.clone());
-                            s.set_status(format!("Copied path: {fp_cp}"), false);
-                        }),
+                    icon_btn(
+                        "cdiff-copy-path-btn",
+                        Icon::Copy,
+                        s.i18n.t(s.locale, "app.tooltip.copyFilePath"),
+                        false,
+                        false,
+                        t,
+                    )
+                    .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
+                        tx.copy(fp_cp.clone());
+                        s.set_status(format!("Copied path: {fp_cp}"), false);
+                    }),
                 )
-                .child(
-                    icon_btn("cdiff-open-editor-btn", Icon::Code, "Open in editor", false, false, t)
-                        .on_press(move |s: &mut ForgeAppState| {
-                            let full = std::path::Path::new(&s.repo_path).join(&fp_ed);
-                            let ed = s.prefs.external_editor.trim().to_string();
-                            let ed_opt = if ed.is_empty() || ed == "system" { None } else { Some(ed.as_str()) };
-                            if let Err(e) = forge_core::system::open_in_editor(&full.to_string_lossy(), ed_opt) {
-                                s.set_status(e, true);
-                            }
-                        }),
-                );
+                .child(open_btn);
         }
         diff_toolbar = diff_toolbar.child(diff_ctrls);
 

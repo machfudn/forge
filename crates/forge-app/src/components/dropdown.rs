@@ -887,6 +887,52 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     "sha" => s.i18n.t(s.locale, "history.colSha"),
                     _ => s.i18n.t(s.locale, "history.colDateTime"),
                 };
+                let can_up = i > 2 && i < s.history_column_order.len();
+                let can_dn = i + 1 < s.history_column_order.len();
+                let mut up_btn = el()
+                    .key(format!("col-up-{i}"))
+                    .size(22.0, 20.0)
+                    .center()
+                    .radius(t.radius_sm)
+                    .fill(if can_up { c(t.surface) } else { c(t.bg_subtle) })
+                    .border(1.0, c(t.border_muted))
+                    .help(s.i18n.t(s.locale, "app.tooltip.colMoveUp"));
+                if can_up {
+                    up_btn = up_btn
+                        .hover_fill(c(t.bg_hover))
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut ForgeAppState| {
+                            if i > 2 && i < s.history_column_order.len() {
+                                s.history_column_order.swap(i, i - 1);
+                                s.persist_prefs();
+                            }
+                        });
+                } else {
+                    up_btn = up_btn.disabled(true).opacity(0.45).cursor(Cursor::NotAllowed);
+                }
+
+                let mut dn_btn = el()
+                    .key(format!("col-dn-{i}"))
+                    .size(22.0, 20.0)
+                    .center()
+                    .radius(t.radius_sm)
+                    .fill(if can_dn { c(t.surface) } else { c(t.bg_subtle) })
+                    .border(1.0, c(t.border_muted))
+                    .help(s.i18n.t(s.locale, "app.tooltip.colMoveDown"));
+                if can_dn {
+                    dn_btn = dn_btn
+                        .hover_fill(c(t.bg_hover))
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut ForgeAppState| {
+                            if i + 1 < s.history_column_order.len() {
+                                s.history_column_order.swap(i, i + 1);
+                                s.persist_prefs();
+                            }
+                        });
+                } else {
+                    dn_btn = dn_btn.disabled(true).opacity(0.45).cursor(Cursor::NotAllowed);
+                }
+
                 order_rows = order_rows.child(
                     row()
                         .w_full()
@@ -896,40 +942,8 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                         .child(
                             row()
                                 .gap(4.0)
-                                .child(
-                                    el().key(format!("col-up-{i}"))
-                                        .size(22.0, 20.0)
-                                        .center()
-                                        .radius(t.radius_sm)
-                                        .fill(c(t.surface))
-                                        .hover_fill(c(t.bg_hover))
-                                        .border(1.0, c(t.border_muted))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |s: &mut ForgeAppState| {
-                                            if i > 2 && i < s.history_column_order.len() {
-                                                s.history_column_order.swap(i, i - 1);
-                                                s.persist_prefs();
-                                            }
-                                        })
-                                        .child(icon(Icon::ChevronUp, 11.0, t.text)),
-                                )
-                                .child(
-                                    el().key(format!("col-dn-{i}"))
-                                        .size(22.0, 20.0)
-                                        .center()
-                                        .radius(t.radius_sm)
-                                        .fill(c(t.surface))
-                                        .hover_fill(c(t.bg_hover))
-                                        .border(1.0, c(t.border_muted))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |s: &mut ForgeAppState| {
-                                            if i + 1 < s.history_column_order.len() {
-                                                s.history_column_order.swap(i, i + 1);
-                                                s.persist_prefs();
-                                            }
-                                        })
-                                        .child(icon(Icon::ChevronDown, 11.0, t.text)),
-                                ),
+                                .child(up_btn.child(icon(Icon::ChevronUp, 11.0, if can_up { t.text } else { t.text_muted })))
+                                .child(dn_btn.child(icon(Icon::ChevronDown, 11.0, if can_dn { t.text } else { t.text_muted }))),
                         ),
                 );
             }
