@@ -761,7 +761,14 @@ fn welcome_or_onboarding_view(s: &ForgeAppState, _win_w: f32, win_h: f32, t: For
                     .child(text(pending_dir.clone()).font(type_::LABEL).color(c(t.text_muted)).truncate_middle()),
             )
             .child(text(s.i18n.t(s.locale, "app.onboarding.title")).font(type_::TITLE).color(c(t.text)))
-            .child(text(s.i18n.t(s.locale, "app.onboarding.subtitle")).font(type_::BODY).color(c(t.text_muted)))
+            .child(
+                text(s.i18n.t(s.locale, "app.onboarding.subtitle"))
+                    .font(type_::BODY)
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+            )
             .child(text(s.i18n.t(s.locale, "app.onboarding.defaultBranch")).font(type_::LABEL).color(c(t.text)))
             .child(input_box(
                 forge_text_input(&s.modal_input_2_edit, "onboard-branch-input", "main", 13.0, t)
@@ -795,7 +802,14 @@ fn welcome_or_onboarding_view(s: &ForgeAppState, _win_w: f32, win_h: f32, t: For
                             .on_press(|s: &mut ForgeAppState| s.init_object_format = "sha256".into()),
                     ),
             )
-            .child(text(s.i18n.t(s.locale, "wsModal.init.objectFormatHint")).font(type_::LABEL).color(c(t.text_muted)))
+            .child(
+                text(s.i18n.t(s.locale, "wsModal.init.objectFormatHint"))
+                    .font(type_::LABEL)
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+            )
             .child(
                 row()
                     .w_full()
@@ -851,6 +865,8 @@ fn welcome_or_onboarding_view(s: &ForgeAppState, _win_w: f32, win_h: f32, t: For
     )
         .child(
             row()
+                .w_full()
+                .min_w(0.0)
                 .gap(14.0)
                 .items_center()
                 .child(
@@ -863,9 +879,19 @@ fn welcome_or_onboarding_view(s: &ForgeAppState, _win_w: f32, win_h: f32, t: For
                 )
                 .child(
                     col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .shrink()
                         .gap(4.0)
                         .child(text("Forge Desktop").font(type_::TITLE).color(c(t.text)))
-                        .child(text(s.i18n.t(s.locale, "app.welcome.tagline")).font(type_::BODY).color(c(t.text_muted))),
+                        .child(
+                            text(s.i18n.t(s.locale, "app.welcome.tagline"))
+                                .font(type_::BODY)
+                                .color(c(t.text_muted))
+                                .w_full()
+                                .min_w(0.0)
+                                .wrap(),
+                        ),
                 ),
         )
         .child(

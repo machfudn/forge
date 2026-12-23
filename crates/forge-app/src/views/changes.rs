@@ -105,12 +105,21 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             file_panel = file_panel.child(
                 row()
                     .w_full()
+                    .min_w(0.0)
+                    .gap(8.0)
                     .padding(8.0)
                     .justify_between()
                     .items_center()
                     .fill(c(t.warn_bg))
                     .border_sides([0.0, 0.0, 1.0, 0.0], c(t.warn_border))
-                    .child(text(s.i18n.t(s.locale, label_key)).font(type_::BODY).color(c(t.warning)))
+                    .child(
+                        text(s.i18n.t(s.locale, label_key))
+                            .font(type_::BODY)
+                            .color(c(t.warning))
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .wrap(),
+                    )
                     .child(banner_btns),
             );
         }
@@ -538,7 +547,8 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
     title_meta = title_meta.child(
         text(format!("{staged_count}/{}", s.files.len()))
             .font(type_::LABEL)
-            .color(c(t.text_muted)),
+            .color(c(t.text_muted))
+            .nowrap(),
     );
 
     let mut commit_box = with_shadow(
@@ -561,13 +571,25 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         .child(
             row()
                 .w_full()
+                .min_w(0.0)
+                .gap(8.0)
                 .justify_between()
                 .items_center()
                 .child(
                     col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .shrink()
                         .gap(1.0)
                         .child(text(s.i18n.t(s.locale, "changes.commitMessageTitle")).font(type_::TITLE).color(c(t.text)))
-                        .child(text(s.i18n.t(s.locale, "changes.commitMessageHint")).font(type_::LABEL).color(c(t.text_muted))),
+                        .child(
+                            text(s.i18n.t(s.locale, "changes.commitMessageHint"))
+                                .font(type_::LABEL)
+                                .color(c(t.text_muted))
+                                .w_full()
+                                .min_w(0.0)
+                                .wrap(),
+                        ),
                 )
                 .child(title_meta),
         )
@@ -644,6 +666,7 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         .grow(1.0)
         .min_h(0.0)
         .gap(8.0)
+        .pr(2.0)
         .scroll(ScrollSpec::default());
 
     if s.show_conventional_form {
@@ -713,13 +736,23 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         .child(
             row()
                 .w_full()
+                .min_w(0.0)
+                .gap(8.0)
                 .justify_between()
                 .items_center()
-                .child(text(s.i18n.t(s.locale, "changes.summaryFieldLabel")).font(type_::LABEL).color(c(t.text)))
+                .child(
+                    text(s.i18n.t(s.locale, "changes.summaryFieldLabel"))
+                        .font(type_::LABEL)
+                        .color(c(t.text))
+                        .min_w(0.0)
+                        .shrink()
+                        .truncate(),
+                )
                 .child(
                     text(format!("{summary_len}/72"))
                         .font(type_::LABEL)
-                        .color(if over_72 { c(t.warning) } else { c(t.text_muted) }),
+                        .color(if over_72 { c(t.warning) } else { c(t.text_muted) })
+                        .nowrap(),
                 ),
         )
         .child(
@@ -767,7 +800,10 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         commit_fields = commit_fields.child(
             text(hints.join(" · "))
                 .font(type_::LABEL)
-                .color(c(t.warning)),
+                .color(c(t.warning))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
         );
     }
 
@@ -776,10 +812,24 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             .child(
                 row()
                     .w_full()
+                    .min_w(0.0)
+                    .gap(8.0)
                     .justify_between()
                     .items_center()
-                    .child(text(s.i18n.t(s.locale, "changes.descLabel")).font(type_::LABEL).color(c(t.text)))
-                    .child(text(s.i18n.t(s.locale, "changes.descOptionalHint")).font(type_::LABEL).color(c(t.text_muted))),
+                    .child(
+                        text(s.i18n.t(s.locale, "changes.descLabel"))
+                            .font(type_::LABEL)
+                            .color(c(t.text))
+                            .min_w(0.0)
+                            .shrink()
+                            .truncate(),
+                    )
+                    .child(
+                        text(s.i18n.t(s.locale, "changes.descOptionalHint"))
+                            .font(type_::LABEL)
+                            .color(c(t.text_muted))
+                            .nowrap(),
+                    ),
             )
             .child(
                 multiline_input_box_keyed(
@@ -935,7 +985,10 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             .child(
                 text(s.i18n.t(s.locale, "workspaceSettings.empty"))
                     .font(type_::TITLE)
-                    .color(c(t.text_muted)),
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
             );
     }
 

@@ -596,7 +596,10 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                             &[("count", &s.files.len().to_string())],
                         ))
                         .font(type_::BODY)
-                        .color(c(t.text_muted)),
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
                     ),
             )
         }
@@ -739,7 +742,10 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
         el().w_full().grow(1.0).center().child(
             text(s.i18n.t(s.locale, "diff.emptyDiff"))
                 .font(type_::BODY)
-                .color(c(t.text_muted)),
+                .color(c(t.text_muted))
+                .w_full()
+                .min_w(0.0)
+                .wrap(),
         )
     } else if s.diff_mode == DiffMode::SideBySide {
         let lang = s
