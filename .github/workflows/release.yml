@@ -107,7 +107,7 @@ jobs:
           echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "draft=${{ inputs.draft && 'true' || 'false' }}" >> "$GITHUB_OUTPUT"
-          echo "release_name=Forge Desktop ${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_name=Forge ${TAG_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Check Existing Release
         id: gate
@@ -161,7 +161,7 @@ jobs:
           CUSTOM_NOTES: ${{ inputs.notes || '' }}
         run: |
           {
-            echo "## Forge Desktop ${TAG_NAME} (${CHANNEL})"
+            echo "## Forge ${TAG_NAME} (${CHANNEL})"
             echo ""
             if [ -n "$CUSTOM_NOTES" ]; then
               echo "$CUSTOM_NOTES"
