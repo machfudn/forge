@@ -28,7 +28,7 @@ jobs:
             platform: windows-latest
             rust_targets: ""
           - label: macOS (universal)
-            platform: macos-latest
+            platform: macos-15-intel
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
 
     runs-on: ${{ matrix.platform }}

@@ -206,7 +206,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          - platform: macos-15-intel
           - platform: ubuntu-22.04
           - platform: windows-latest
 
@@ -217,7 +217,7 @@ jobs:
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux System Dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -231,7 +231,7 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          if [ "$PLATFORM" = "macos-latest" ]; then
+          if [ "$PLATFORM" = "macos-15-intel" ]; then
             cargo build --release -p forge-app --target aarch64-apple-darwin
             cargo build --release -p forge-app --target x86_64-apple-darwin
           else
@@ -257,7 +257,7 @@ jobs:
             cp "$BIN" "dist-portable/stage/Forge Desktop.exe"
             (cd dist-portable/stage && 7z a "../../$ZIP_OUT" "Forge Desktop.exe" || powershell -NoProfile -Command "Compress-Archive -Path 'Forge Desktop.exe' -DestinationPath '../../${ZIP_OUT}' -Force")
             FILES+=("$EXE_OUT" "$ZIP_OUT")
-          elif [ "$PLATFORM" = "macos-latest" ]; then
+          elif [ "$PLATFORM" = "macos-15-intel" ]; then
             OUT="dist-portable/Forge-Desktop_${VERSION}_macos_universal-portable.tar.gz"
             lipo -create "target/aarch64-apple-darwin/release/forge-app" "target/x86_64-apple-darwin/release/forge-app" -output "dist-portable/stage/forge-app"
             chmod +x dist-portable/stage/forge-app
@@ -294,7 +294,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          - platform: macos-15-intel
           - platform: ubuntu-22.04
           - platform: windows-latest
 
@@ -305,14 +305,14 @@ jobs:
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Build forge CLI
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          if [ "$PLATFORM" = "macos-latest" ]; then
+          if [ "$PLATFORM" = "macos-15-intel" ]; then
             cargo build --release -p forge-cli --target aarch64-apple-darwin
             cargo build --release -p forge-cli --target x86_64-apple-darwin
           else
@@ -333,7 +333,7 @@ jobs:
             BIN="target/release/forge.exe"
             OUT="dist-cli/Forge-CLI-TUI_${VERSION}_windows_x64-portable.exe"
             cp "$BIN" "$OUT"
-          elif [ "$PLATFORM" = "macos-latest" ]; then
+          elif [ "$PLATFORM" = "macos-15-intel" ]; then
             OUT="dist-cli/Forge-CLI-TUI_${VERSION}_macos_universal-portable.tar.gz"
             mkdir -p dist-cli/stage
             lipo -create "target/aarch64-apple-darwin/release/forge" "target/x86_64-apple-darwin/release/forge" -output dist-cli/stage/forge
