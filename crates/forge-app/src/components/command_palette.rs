@@ -891,7 +891,10 @@ pub fn command_palette_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
             ).child(
                 text(s.i18n.t(s.locale, "palette.prefixHelp"))
                     .font(type_::LABEL)
-                    .color(c(t.text_muted)),
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
             ),
         );
     } else {
@@ -1123,7 +1126,10 @@ pub fn command_palette_overlay(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .child(
                     text(s.i18n.t(s.locale, "palette.footerHints"))
                         .font(type_::LABEL)
-                        .color(c(t.text_muted)),
+                        .color(c(t.text_muted))
+                        .min_w(0.0)
+                        .shrink()
+                        .wrap(),
                 )
                 .child(
                     text(count_text)

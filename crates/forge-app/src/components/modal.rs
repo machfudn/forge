@@ -42,7 +42,14 @@ pub fn modal_frame(
     );
     if let Some(sub) = subtitle {
         if !sub.is_empty() {
-            header = header.child(text(sub).font(type_::BODY).color(c(t.text_muted)));
+            header = header.child(
+                text(sub)
+                    .font(type_::BODY)
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+            );
         }
     }
 

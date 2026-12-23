@@ -101,7 +101,10 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                 output_col = output_col.child(
                     text(s.i18n.t(s.locale, "terminal.emptyHint"))
                         .font(type_::BODY)
-                        .color(c(t.text_muted)),
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
                 );
             } else {
                 let mut shown = 0usize;

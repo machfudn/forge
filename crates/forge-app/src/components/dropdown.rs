@@ -691,7 +691,14 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                             },
                         )),
                 )
-                .child(text(s.i18n.t(s.locale, "workspaceSettings.hint")).font(type_::LABEL).color(c(t.text_muted)));
+                .child(
+                    text(s.i18n.t(s.locale, "workspaceSettings.hint"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap(),
+                );
 
             (AnchorAlign::Right, 292.0, 390.0, wrap_menu_panel(id, menu, t))
         }
