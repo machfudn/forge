@@ -78,6 +78,23 @@
       "appLogs": "Application Logs...",
       "settings": "Settings"
     },
+    "tooltip": {
+      "editorOpen": "Open in {editor}",
+      "editorNotInstalled": "{editor} is not installed — configure in Settings",
+      "editorUnconfigured": "External editor not configured — configure in Settings",
+      "editorNotInstalledShort": "not installed",
+      "editorSystemDefault": "System Default",
+      "aiReady": "AI Assistant ({model})",
+      "aiNotConfigured": "AI not configured — set endpoint, model & API key in Settings",
+      "terminalToggle": "Toggle integrated terminal",
+      "workspaceLayout": "Workspace layout",
+      "commandPalette": "Command palette ({shortcut})",
+      "copyFilePath": "Copy file path",
+      "noRepo": "Open a repository first",
+      "colSettings": "Column settings",
+      "colMoveUp": "Move column up",
+      "colMoveDown": "Move column down"
+    },
     "branchMeta": {
       "zeroCommits": "0 commits",
       "zeroCommitsTitle": "New repository has no commits yet. Make your first commit before pushing.",

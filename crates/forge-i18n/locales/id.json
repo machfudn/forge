@@ -78,6 +78,23 @@
       "appLogs": "Log Aplikasi...",
       "settings": "Pengaturan"
     },
+    "tooltip": {
+      "editorOpen": "Buka di {editor}",
+      "editorNotInstalled": "{editor} tidak terpasang — atur di Pengaturan",
+      "editorUnconfigured": "Editor eksternal belum diatur — atur di Pengaturan",
+      "editorNotInstalledShort": "belum terpasang",
+      "editorSystemDefault": "Default Sistem",
+      "aiReady": "Asisten AI ({model})",
+      "aiNotConfigured": "AI belum diatur — atur endpoint, model & API key di Pengaturan",
+      "terminalToggle": "Buka/tutup terminal terintegrasi",
+      "workspaceLayout": "Tata letak ruang kerja",
+      "commandPalette": "Palet perintah ({shortcut})",
+      "copyFilePath": "Salin path file",
+      "noRepo": "Buka repositori terlebih dahulu",
+      "colSettings": "Pengaturan kolom",
+      "colMoveUp": "Geser kolom ke atas",
+      "colMoveDown": "Geser kolom ke bawah"
+    },
     "branchMeta": {
       "zeroCommits": "0 commit",
       "zeroCommitsTitle": "Repositori baru belum memiliki commit. Buat commit pertama sebelum push.",
