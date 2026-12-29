@@ -2268,6 +2268,7 @@ pub fn app_logs_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         } else {
             Some(Box::new(|s: &mut ForgeAppState| {
                 s.error_logs.clear();
+                crate::state::clear_app_log_file();
             }))
         },
         Some(s.i18n.t(s.locale, "common.close")),

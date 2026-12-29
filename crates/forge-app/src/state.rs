@@ -22,7 +22,100 @@ use forge_core::updater::{AppUpdateInfo, TargetPackageMode, UpdateApplyResult, U
 use forge_i18n::{I18n, Locale};
 use forge_theme::{ForgeTokens, Skin, ThemeMode};
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+const APP_LOG_MAX_BYTES: u64 = 512 * 1024;
+const APP_LOG_MAX_ENTRIES: usize = 100;
+
+pub fn app_log_file_path() -> PathBuf {
+    app_data_dir().join("logs").join("forge-app.log")
+}
+
+pub(crate) fn append_app_log_to_path(path: &Path, level: &str, message: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > APP_LOG_MAX_BYTES {
+            if let Ok(existing) = std::fs::read_to_string(path) {
+                let lines: Vec<&str> = existing.lines().collect();
+                let keep = lines.len().saturating_sub(lines.len() / 2);
+                let trimmed = lines[lines.len() - keep..].join("\n");
+                let _ = std::fs::write(path, format!("{trimmed}\n"));
+            }
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let sanitized = message.replace('\r', " ").replace('\n', " | ");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "[{ts}][{level}] {sanitized}");
+    }
+}
+
+pub fn append_app_log(level: &str, message: &str) {
+    append_app_log_to_path(&app_log_file_path(), level, message);
+}
+
+pub(crate) fn read_recent_app_logs_from_path(path: &Path, limit: usize) -> Vec<String> {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    content
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(limit)
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+pub fn read_recent_app_logs(limit: usize) -> Vec<String> {
+    read_recent_app_logs_from_path(&app_log_file_path(), limit)
+}
+
+pub(crate) fn clear_app_log_file_at(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+pub fn clear_app_log_file() {
+    clear_app_log_file_at(&app_log_file_path());
+}
+
+pub fn install_panic_log_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread_name = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "panic".to_string()
+        };
+        append_app_log(
+            "PANIC",
+            &format!("thread={thread_name} at {location}: {payload}"),
+        );
+        default_hook(info);
+    }));
+}
 
 pub fn c(v: [f32; 4]) -> rune::Color {
     rune::Color::srgba_u8(
@@ -1260,6 +1353,7 @@ impl Default for ForgeAppState {
 impl ForgeAppState {
     pub fn startup() -> Self {
         let mut state = Self::default();
+        state.error_logs = read_recent_app_logs(APP_LOG_MAX_ENTRIES);
         let prefs = load_prefs();
         state.skin = prefs.skin;
         state.theme_mode = prefs.theme_mode;
@@ -1377,9 +1471,10 @@ impl ForgeAppState {
         let msg = msg.into();
         if is_error {
             self.error_logs.insert(0, msg.clone());
-            if self.error_logs.len() > 100 {
-                self.error_logs.truncate(100);
+            if self.error_logs.len() > APP_LOG_MAX_ENTRIES {
+                self.error_logs.truncate(APP_LOG_MAX_ENTRIES);
             }
+            append_app_log("ERROR", &msg);
         }
         self.status_message = msg.clone();
         self.status_is_error = is_error;

@@ -1,3 +1,5 @@
+#![windows_subsystem = "windows"]
+
 mod components;
 mod modals;
 mod platform;
@@ -1288,6 +1290,7 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn main() {
+    state::install_panic_log_hook();
     let _ = rune::set_app_icon(include_bytes!("../../../packaging/icons/128x128.png"));
     rune::run(AppSpec::<ForgeAppState> {
         min_size: Some((420.0, 420.0)),
@@ -4053,5 +4056,34 @@ mod tests {
             "pressing Enter inside multiline textarea should insert a newline, got {:?}",
             rt.state.modal_input_2_edit.text
         );
+    }
+
+    #[test]
+    fn app_log_persistence_roundtrip_and_clear() {
+        let unique = format!(
+            "forge-app-log-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let log_path = dir.join("logs").join("forge-app.log");
+
+        state::append_app_log_to_path(&log_path, "ERROR", "first line\nsecond line");
+        state::append_app_log_to_path(&log_path, "PANIC", "boom");
+
+        let logs = state::read_recent_app_logs_from_path(&log_path, 10);
+        assert_eq!(logs.len(), 2);
+        assert!(logs[0].contains("[PANIC] boom"), "got {:?}", logs[0]);
+        assert!(
+            logs[1].contains("[ERROR] first line | second line"),
+            "got {:?}",
+            logs[1]
+        );
+
+        state::clear_app_log_file_at(&log_path);
+        assert!(state::read_recent_app_logs_from_path(&log_path, 10).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
