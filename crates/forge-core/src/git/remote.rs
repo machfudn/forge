@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use super::cli;
 
@@ -611,6 +611,108 @@ where
     )
 }
 
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct UnpushedTagInfo {
+    pub name: String,
+    pub is_annotated: bool,
+}
+
+fn parse_local_tags_for_each_ref(out: &str) -> Vec<UnpushedTagInfo> {
+    let mut tags = Vec::new();
+    for line in out.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split('\x1f');
+        let name = parts.next().map(str::trim).unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let obj_type = parts.next().map(str::trim).unwrap_or("");
+        tags.push(UnpushedTagInfo {
+            name: name.to_string(),
+            is_annotated: obj_type == "tag",
+        });
+    }
+    tags
+}
+
+fn parse_ls_remote_tag_names(out: &str) -> HashSet<String> {
+    let mut remote_tags = HashSet::new();
+    for line in out.lines() {
+        let mut cols = line.split_whitespace();
+        let _oid = cols.next();
+        let Some(refname) = cols.next() else {
+            continue;
+        };
+        if let Some(rest) = refname.strip_prefix("refs/tags/") {
+            let clean = rest.strip_suffix("^{}").unwrap_or(rest).trim();
+            if !clean.is_empty() {
+                remote_tags.insert(clean.to_string());
+            }
+        }
+    }
+    remote_tags
+}
+
+/// Compare local `refs/tags/*` against the remote's tags via `git ls-remote --tags`.
+/// Returns local tags that do not exist on the remote, sorted by name.
+pub fn list_unpushed_tags_with<F>(
+    repo: &str,
+    remote: Option<&str>,
+    resolve_creds: F,
+) -> Result<Vec<UnpushedTagInfo>, String>
+where
+    F: FnOnce(&str) -> Option<(String, String)>,
+{
+    let local_out = cli::run(
+        repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)\x1f%(objecttype)",
+            "refs/tags",
+        ],
+    )?;
+    let local_tags = parse_local_tags_for_each_ref(&local_out);
+    if local_tags.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let snap = RemoteConfigSnapshot::read(repo);
+    let rem = snap.resolve_remote(remote, None)?;
+    let (creds, rewrite_options) = resolve_creds_and_rewrite(&snap, &rem, false, resolve_creds);
+    let borrowed_opts: Vec<(&str, &str)> = rewrite_options
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let creds_ref = creds.as_ref().map(|(u, t)| (u.as_str(), t.as_str()));
+
+    let remote_out = cli::run_with_credentials_and_options(
+        repo,
+        &["ls-remote", "--tags", &rem],
+        creds_ref,
+        &borrowed_opts,
+    )?;
+    let remote_tags = parse_ls_remote_tag_names(&remote_out);
+
+    let mut unpushed: Vec<UnpushedTagInfo> = local_tags
+        .into_iter()
+        .filter(|t| !remote_tags.contains(&t.name))
+        .collect();
+    unpushed.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(unpushed)
+}
+
+pub fn list_unpushed_tags(
+    repo: &str,
+    remote: Option<&str>,
+    creds: Option<(&str, &str)>,
+) -> Result<Vec<UnpushedTagInfo>, String> {
+    let owned = creds.map(|(u, t)| (u.to_string(), t.to_string()));
+    list_unpushed_tags_with(repo, remote, move |_| owned)
+}
+
 pub fn sanitize_remote_branch_name<'a>(branch: &'a str, remote: &str) -> Result<&'a str, String> {
     let trimmed = branch.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains("..") || trimmed.contains('\\') || trimmed.contains(':') || trimmed.contains(' ') {
@@ -1084,6 +1186,83 @@ branch.feat.v1.remote origin
         assert!(ab.has_upstream);
         assert_eq!(ab.upstream.as_deref(), Some("upstream/main"));
         assert_eq!(ab.unpushed_commits, 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_unpushed_tags_detects_annotated_and_lightweight_tags() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-unpushed-tags-{nanos}"));
+        let bare = root.join("origin.git");
+        let local = root.join("local");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+
+        let run_git = |cwd: &std::path::Path, args: &[&str]| {
+            let out = crate::system::command_no_window("git")
+                .args(args)
+                .current_dir(cwd)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+
+        run_git(&bare, &["init", "--bare"]);
+        run_git(&local, &["init", "-b", "main"]);
+        run_git(&local, &["config", "user.name", "Tester"]);
+        run_git(&local, &["config", "user.email", "tester@example.com"]);
+        std::fs::write(local.join("file.txt"), "hello\n").unwrap();
+        run_git(&local, &["add", "file.txt"]);
+        run_git(&local, &["commit", "-m", "init"]);
+
+        let local_str = local.to_str().unwrap();
+        add_remote(local_str, "origin", bare.to_str().unwrap()).unwrap();
+        push(local_str, Some("origin"), Some("main"), None).unwrap();
+
+        // No tags yet -> empty without needing remote tags
+        assert!(list_unpushed_tags(local_str, Some("origin"), None).unwrap().is_empty());
+
+        // Annotated tag created -> detected and pushed by --follow-tags
+        run_git(&local, &["tag", "-a", "v1.0.0", "-m", "v1.0.0"]);
+        let before_push = list_unpushed_tags(local_str, Some("origin"), None).unwrap();
+        assert_eq!(
+            before_push,
+            vec![UnpushedTagInfo {
+                name: "v1.0.0".into(),
+                is_annotated: true,
+            }]
+        );
+
+        push(local_str, Some("origin"), Some("main"), None).unwrap();
+        assert!(list_unpushed_tags(local_str, Some("origin"), None).unwrap().is_empty());
+
+        // Lightweight tag -> detected, NOT pushed by --follow-tags
+        run_git(&local, &["tag", "v1.0.1-lw"]);
+        let lw_before = list_unpushed_tags(local_str, Some("origin"), None).unwrap();
+        assert_eq!(
+            lw_before,
+            vec![UnpushedTagInfo {
+                name: "v1.0.1-lw".into(),
+                is_annotated: false,
+            }]
+        );
+
+        push(local_str, Some("origin"), Some("main"), None).unwrap();
+        let lw_after = list_unpushed_tags(local_str, Some("origin"), None).unwrap();
+        assert_eq!(
+            lw_after,
+            vec![UnpushedTagInfo {
+                name: "v1.0.1-lw".into(),
+                is_annotated: false,
+            }]
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
