@@ -299,31 +299,33 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
                         .child(text(pull_label).font(type_::BODY).color(if s.behind > 0 { c(t.text_accent) } else { c(t.text) })),
                 )
                 .child(
-                    el().key("push-btn")
-                        .h(28.0)
-                        .px(9.0)
-                        .center()
-                        .fill(if has_push_pending {
-                            c(t.bg_selected)
-                        } else {
-                            c(t.surface_elevated)
-                        })
-                        .hover_fill(c(t.bg_subtle))
-                        .border_sides([0.0, 1.0, 0.0, 0.0], c(t.border))
-                        .cursor(if has_commits { Cursor::Pointer } else { Cursor::NotAllowed })
-                        .disabled(!has_commits)
-                        .opacity(if has_commits { 1.0 } else { 0.5 })
-                        .on_press(|s: &mut ForgeAppState| {
-                            s.open_dropdown = None;
-                            s.push_origin();
-                        })
-                        .child(text(push_label).font(type_::BODY).color(
-                            if has_push_pending {
-                                c(t.text_accent)
+                    {
+                        let is_dark = s.theme_mode == forge_theme::ThemeMode::Dark;
+                        let (push_bg, push_hover_bg, push_fg) = if has_push_pending {
+                            if is_dark {
+                                (t.accent, t.accent_hover, t.on_accent)
                             } else {
-                                c(t.text)
-                            },
-                        )),
+                                (t.bg_selected, t.bg_subtle, t.text_accent)
+                            }
+                        } else {
+                            (t.surface_elevated, t.bg_subtle, t.text)
+                        };
+                        el().key("push-btn")
+                            .h(28.0)
+                            .px(9.0)
+                            .center()
+                            .fill(c(push_bg))
+                            .hover_fill(c(push_hover_bg))
+                            .border_sides([0.0, 1.0, 0.0, 0.0], c(t.border))
+                            .cursor(if has_commits { Cursor::Pointer } else { Cursor::NotAllowed })
+                            .disabled(!has_commits)
+                            .opacity(if has_commits { 1.0 } else { 0.5 })
+                            .on_press(|s: &mut ForgeAppState| {
+                                s.open_dropdown = None;
+                                s.push_origin();
+                            })
+                            .child(text(push_label).font(type_::BODY).color(c(push_fg)))
+                    },
                 )
                 .child(
                     el().key("sync-popover-toggle")
