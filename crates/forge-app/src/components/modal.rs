@@ -64,11 +64,11 @@ pub fn modal_frame(
     }
     if let (Some(prim), Some(cb)) = (primary_label, on_primary) {
         footer_row = footer_row.child(
-            primary_btn("modal-primary-btn", prim, false, t).on_press(
-                move |s: &mut ForgeAppState| {
+            primary_btn("modal-primary-btn", prim, false, t)
+                .default_button()
+                .on_press(move |s: &mut ForgeAppState| {
                     cb(s);
-                },
-            ),
+                }),
         );
     }
 

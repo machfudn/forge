@@ -3992,4 +3992,66 @@ mod tests {
         assert!(rt.find("cmp-image-diff").is_some());
         assert!(rt.find("cmp-img-size-delta").is_some());
     }
+
+    #[test]
+    fn modal_enter_submits_single_line_and_confirm_but_not_multiline() {
+        let env = Env {
+            system_dark: false,
+            scale: 1.0,
+        };
+        let mut state = sample_repo_state();
+        state.active_modal = Some(ModalKind::CreateTag);
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.frame(1.0 / 60.0);
+
+        // 1. CreateTag modal: Enter with empty name triggers primary validation error
+        assert!(rt.find("tag-name-input").is_some());
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.modal_error.as_deref(),
+            Some("Tag name is required"),
+            "pressing Enter inside single-line modal input should trigger primary submit"
+        );
+
+        // 2. Confirm modal: Enter triggers primary confirm callback
+        rt.update(|s, _| {
+            s.modal_error = None;
+            s.active_modal = Some(ModalKind::Confirm);
+            s.confirm_title = "Confirm Force Push".into();
+            s.confirm_message = "Proceed?".into();
+            s.confirm_action = state::ConfirmAction::ForcePush;
+        });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.active_modal.is_none(),
+            "pressing Enter in confirm modal should submit and close"
+        );
+        assert_eq!(rt.state.confirm_action, state::ConfirmAction::None);
+
+        // 3. RewordCommit modal: Enter inside multiline textarea inserts newline, does NOT submit
+        rt.update(|s, _| {
+            s.modal_error = None;
+            s.active_modal = Some(ModalKind::RewordCommit);
+            utils::set_text_edit(&mut s.modal_input_1_edit, "Summary");
+            utils::set_text_edit(&mut s.modal_input_2_edit, "Line 1");
+        });
+        rt.frame(1.0 / 60.0);
+        rt.click("reword-desc-input");
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.active_modal,
+            Some(ModalKind::RewordCommit),
+            "pressing Enter inside multiline textarea must NOT submit the modal"
+        );
+        assert!(
+            rt.state.modal_input_2_edit.text.contains('\n'),
+            "pressing Enter inside multiline textarea should insert a newline, got {:?}",
+            rt.state.modal_input_2_edit.text
+        );
+    }
 }
