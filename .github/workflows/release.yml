@@ -251,6 +251,8 @@ jobs:
           FILES=()
           if [ "$PLATFORM" = "windows-latest" ]; then
             BIN="target/release/forge-app.exe"
+            PY_BIN="$(command -v python3 || command -v python)"
+            "$PY_BIN" -c 'import struct, sys; p = sys.argv[1]; d = open(p, "rb").read(); pe = struct.unpack_from("<I", d, 0x3C)[0]; assert d[pe:pe+4] == b"PE\x00\x00", f"Invalid PE signature in {p}"; sub = struct.unpack_from("<H", d, pe+24+68)[0]; print(f"PE Subsystem for {p}: {sub}"); assert sub == 2, f"Expected IMAGE_SUBSYSTEM_WINDOWS_GUI (2), got {sub}"' "$BIN"
             EXE_OUT="dist-portable/Forge-Desktop_${VERSION}_windows_x64-portable.exe"
             ZIP_OUT="dist-portable/Forge-Desktop_${VERSION}_windows_x64-portable.zip"
             cp "$BIN" "$EXE_OUT"
@@ -259,16 +261,48 @@ jobs:
             FILES+=("$EXE_OUT" "$ZIP_OUT")
           elif [ "$PLATFORM" = "macos-15-intel" ]; then
             OUT="dist-portable/Forge-Desktop_${VERSION}_macos_universal-portable.tar.gz"
-            lipo -create "target/aarch64-apple-darwin/release/forge-app" "target/x86_64-apple-darwin/release/forge-app" -output "dist-portable/stage/forge-app"
-            chmod +x dist-portable/stage/forge-app
-            tar -czf "$OUT" -C dist-portable/stage forge-app
+            APP_DIR="dist-portable/stage/Forge Desktop.app"
+            mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+            lipo -create "target/aarch64-apple-darwin/release/forge-app" "target/x86_64-apple-darwin/release/forge-app" -output "$APP_DIR/Contents/MacOS/forge-app"
+            chmod +x "$APP_DIR/Contents/MacOS/forge-app"
+            cp "packaging/icons/128x128.png" "$APP_DIR/Contents/Resources/icon.png"
+            printf '%s\n' \
+              '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+              '<plist version="1.0">' \
+              '<dict>' \
+              '  <key>CFBundleName</key>' \
+              '  <string>Forge Desktop</string>' \
+              '  <key>CFBundleDisplayName</key>' \
+              '  <string>Forge Desktop</string>' \
+              '  <key>CFBundleIdentifier</key>' \
+              '  <string>dev.forge.desktop</string>' \
+              '  <key>CFBundleExecutable</key>' \
+              '  <string>forge-app</string>' \
+              '  <key>CFBundlePackageType</key>' \
+              '  <string>APPL</string>' \
+              "  <key>CFBundleShortVersionString</key>" \
+              "  <string>${VERSION}</string>" \
+              "  <key>CFBundleVersion</key>" \
+              "  <string>${VERSION}</string>" \
+              '  <key>NSHighResolutionCapable</key>' \
+              '  <true/>' \
+              '  <key>LSMinimumSystemVersion</key>' \
+              '  <string>11.0</string>' \
+              '</dict>' \
+              '</plist>' > "$APP_DIR/Contents/Info.plist"
+            tar -czf "$OUT" -C dist-portable/stage "Forge Desktop.app"
             FILES+=("$OUT")
           else
             BIN="target/release/forge-app"
             OUT="dist-portable/Forge-Desktop_${VERSION}_linux_x64-portable.tar.gz"
             cp "$BIN" dist-portable/stage/forge-app
             chmod +x dist-portable/stage/forge-app
-            tar -czf "$OUT" -C dist-portable/stage forge-app
+            cp "packaging/linux/forge-desktop.desktop" dist-portable/stage/forge-desktop.desktop
+            cp "packaging/icons/128x128.png" dist-portable/stage/icon.png
+            cp "packaging/linux/install-desktop.sh" dist-portable/stage/install-desktop.sh
+            chmod +x dist-portable/stage/install-desktop.sh
+            tar -czf "$OUT" -C dist-portable/stage forge-app forge-desktop.desktop icon.png install-desktop.sh
             FILES+=("$OUT")
           fi
           for FILE in "${FILES[@]}"; do

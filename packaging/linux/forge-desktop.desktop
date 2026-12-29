@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Forge Desktop
+GenericName=Git Client
+Comment=Fast native desktop Git client
+Exec=forge-app
+Icon=forge-desktop
+Terminal=false
+Type=Application
+Categories=Development;RevisionControl;
+StartupWMClass=forge-app
