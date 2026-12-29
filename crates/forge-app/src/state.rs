@@ -14,7 +14,7 @@ use forge_core::git::{
     AccountHealth, AccountManager, AccountOverview, AccountProfile, AheadBehind, BranchInfo,
     BranchSwitchPreview, CommitDetail, CommitInfo, CompareSummary, ConflictFileData,
     InteractiveRebasePlan, RemoteInfo, RepoConfig, RepoQuickSummary, RepoStatus, SubmoduleInfo,
-    WorktreeInfo,
+    UnpushedTagInfo, WorktreeInfo,
 };
 use forge_core::system::AvailableEditor;
 use forge_core::terminal::TerminalManager;
@@ -535,6 +535,10 @@ pub enum BgTaskMsg {
         op: &'static str,
         result: Result<String, String>,
     },
+    UnpushedTagsLoaded {
+        repo_path: String,
+        result: Result<Vec<UnpushedTagInfo>, String>,
+    },
     AutofetchDone {
         ok: bool,
     },
@@ -570,6 +574,11 @@ pub struct ForgeAppState {
     pub branch_infos: Vec<BranchInfo>,
     pub stashes: Vec<String>,
     pub tags: Vec<String>,
+    pub unpushed_tags: Vec<UnpushedTagInfo>,
+    pub pending_local_tags: HashSet<String>,
+    pub unpushed_tags_busy: bool,
+    pub need_unpushed_tags_check: bool,
+    pub warn_remaining_tags_after_push: bool,
     pub remotes: Vec<String>,
     pub remote_infos: Vec<RemoteInfo>,
     pub ahead: usize,
@@ -902,6 +911,11 @@ impl Default for ForgeAppState {
             branch_infos: Vec::new(),
             stashes: Vec::new(),
             tags: Vec::new(),
+            unpushed_tags: Vec::new(),
+            pending_local_tags: HashSet::new(),
+            unpushed_tags_busy: false,
+            need_unpushed_tags_check: false,
+            warn_remaining_tags_after_push: false,
             remotes: Vec::new(),
             remote_infos: Vec::new(),
             ahead: 0,
@@ -1518,6 +1532,10 @@ impl ForgeAppState {
             }
         }
         self.diff_revision = self.diff_revision.wrapping_add(1);
+        if self.need_unpushed_tags_check {
+            self.need_unpushed_tags_check = false;
+            self.check_unpushed_tags_async();
+        }
     }
 
     fn build_repo_snapshot(
@@ -1696,6 +1714,11 @@ impl ForgeAppState {
             self.persist_prefs();
             self.check_runs_map.clear();
             self.ci_rate_limited = false;
+            self.unpushed_tags.clear();
+            self.pending_local_tags.clear();
+            self.unpushed_tags_busy = false;
+            self.warn_remaining_tags_after_push = false;
+            self.need_unpushed_tags_check = true;
             self.refresh_repo();
             self.refresh_recent_repo_summaries_async();
             self.set_status(format!("Opened {}", self.repo_name), false);
@@ -1705,6 +1728,11 @@ impl ForgeAppState {
             self.hosting_web_url = None;
             self.check_runs_map.clear();
             self.ci_rate_limited = false;
+            self.unpushed_tags.clear();
+            self.pending_local_tags.clear();
+            self.unpushed_tags_busy = false;
+            self.warn_remaining_tags_after_push = false;
+            self.need_unpushed_tags_check = false;
             self.files.clear();
             self.branches.clear();
             self.branch_infos.clear();
@@ -3368,6 +3396,12 @@ impl ForgeAppState {
                     match result {
                         Ok(msg) => {
                             bg_refresh_repo = true;
+                            if matches!(op, "fetch" | "pull" | "push" | "force_push") {
+                                if matches!(op, "push" | "force_push") {
+                                    self.warn_remaining_tags_after_push = true;
+                                }
+                                self.need_unpushed_tags_check = true;
+                            }
                             self.set_status(msg.clone(), false);
                             if op == "sync_fork" && self.prefs.desktop_notifications && self.ui_waker.is_some() {
                                 let title = self.i18n.t(self.locale, "app.status.syncForkNotifTitle");
@@ -3380,9 +3414,35 @@ impl ForgeAppState {
                         }
                     }
                 }
+                BgTaskMsg::UnpushedTagsLoaded { repo_path, result } => {
+                    self.unpushed_tags_busy = false;
+                    if repo_path != self.repo_path {
+                        self.warn_remaining_tags_after_push = false;
+                        continue;
+                    }
+                    let should_warn = self.warn_remaining_tags_after_push;
+                    self.warn_remaining_tags_after_push = false;
+                    if let Ok(tags) = result {
+                        self.unpushed_tags = tags;
+                        // Reconcile optimistic set against verified server state.
+                        let remote_missing: HashSet<String> =
+                            self.unpushed_tags.iter().map(|t| t.name.clone()).collect();
+                        self.pending_local_tags.retain(|name| remote_missing.contains(name));
+                        if should_warn && !self.unpushed_tags.is_empty() {
+                            let count = self.unpushed_tags.len().to_string();
+                            let msg = self.i18n.t_with(
+                                self.locale,
+                                "app.status.pushRemainingTags",
+                                &[("count", &count)],
+                            );
+                            self.set_status(msg, false);
+                        }
+                    }
+                }
                 BgTaskMsg::AutofetchDone { ok } => {
                     self.autofetch_busy = false;
                     if ok {
+                        self.need_unpushed_tags_check = true;
                         bg_refresh_repo = true;
                     }
                 }
@@ -4684,6 +4744,63 @@ impl ForgeAppState {
 
     pub fn push_upstream(&mut self) {
         self.push_origin();
+    }
+
+    pub fn effective_unpushed_tag_count(&self) -> usize {
+        if self.remotes.is_empty() {
+            return 0;
+        }
+        let mut names: HashSet<&str> = self
+            .unpushed_tags
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        for pending in &self.pending_local_tags {
+            names.insert(pending.as_str());
+        }
+        names.len()
+    }
+
+    pub fn mark_local_tag_pending(&mut self, tag: &str) {
+        if self.remotes.is_empty() {
+            return;
+        }
+        let trimmed = tag.trim();
+        if !trimmed.is_empty() {
+            self.pending_local_tags.insert(trimmed.to_string());
+        }
+    }
+
+    pub fn unmark_local_tag_pending(&mut self, tag: &str) {
+        let trimmed = tag.trim();
+        self.pending_local_tags.remove(trimmed);
+        self.unpushed_tags.retain(|t| t.name != trimmed);
+    }
+
+    pub fn check_unpushed_tags_async(&mut self) {
+        if self.unpushed_tags_busy || self.repo_path.is_empty() || self.remotes.is_empty() {
+            return;
+        }
+        if self.tags.is_empty() {
+            self.unpushed_tags.clear();
+            self.pending_local_tags.clear();
+            self.warn_remaining_tags_after_push = false;
+            return;
+        }
+        self.unpushed_tags_busy = true;
+        let repo = self.repo_path.clone();
+        let tx = self.bg_tx.clone();
+        let waker = self.ui_waker.clone();
+        std::thread::spawn(move || {
+            let result = forge_core::git::list_unpushed_tags(&repo, None, None);
+            let _ = tx.send(BgTaskMsg::UnpushedTagsLoaded {
+                repo_path: repo,
+                result,
+            });
+            if let Some(w) = waker {
+                w();
+            }
+        });
     }
 
     pub fn repo_display_with_folder(&self, repo_path: &str) -> (String, Option<String>) {

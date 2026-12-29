@@ -55,6 +55,7 @@ pub fn create_tag_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             let tgt = if target.is_empty() { None } else { Some(target.as_str()) };
             match forge_core::git::create_tag(&s.repo_path, &name, tgt) {
                 Ok(_) => {
+                    s.mark_local_tag_pending(&name);
                     set_text_edit(&mut s.modal_input_1_edit, "");
                     s.active_modal = None;
                     s.refresh_repo();
@@ -113,6 +114,8 @@ pub fn rename_tag_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             }
             match forge_core::git::rename_tag(&s.repo_path, &old_tag, &new_name) {
                 Ok(_) => {
+                    s.unmark_local_tag_pending(&old_tag);
+                    s.mark_local_tag_pending(&new_name);
                     s.active_modal = None;
                     s.refresh_repo();
                     let msg = s.i18n.t_with(

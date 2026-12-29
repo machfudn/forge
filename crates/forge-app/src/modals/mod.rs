@@ -130,6 +130,9 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             };
             match res {
                 Ok(m) => {
+                    if matches!(s.confirm_action, ConfirmAction::DeleteTag) {
+                        s.unmark_local_tag_pending(&target);
+                    }
                     s.confirm_action = ConfirmAction::None;
                     s.active_modal = None;
                     s.refresh_repo();

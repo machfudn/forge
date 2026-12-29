@@ -34,6 +34,13 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
     let has_repo = s.repo_status.is_some();
     let has_commits = s.repo_status.as_ref().is_some_and(|st| st.has_commits);
     let has_remote = !s.remotes.is_empty();
+    let unpushed_tags_count = s.effective_unpushed_tag_count();
+    let tag_word = if unpushed_tags_count == 1 {
+        s.i18n.t(s.locale, "app.tagOne")
+    } else {
+        s.i18n.t(s.locale, "app.tagMany")
+    };
+    let tag_indicator = format!("↑{unpushed_tags_count} {tag_word}");
 
     let branch_sync_badge = if !s.ahead_behind.has_remote {
         (
@@ -41,13 +48,16 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
             t.bg_subtle,
             t.text_muted,
         )
-    } else if s.behind > 0 || s.ahead > 0 {
+    } else if s.behind > 0 || s.ahead > 0 || unpushed_tags_count > 0 {
         let mut parts = Vec::new();
         if s.behind > 0 {
             parts.push(format!("↓{}", s.behind));
         }
         if s.ahead > 0 {
             parts.push(format!("↑{}", s.ahead));
+        }
+        if unpushed_tags_count > 0 {
+            parts.push(tag_indicator.clone());
         }
         (parts.join(" "), t.warn_bg, t.warning)
     } else {
@@ -69,15 +79,17 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
         s.ahead_behind.unpushed_commits
     };
     let needs_publish_branch = has_commits && !s.ahead_behind.has_upstream;
+    let has_push_pending = (push_count > 0 || unpushed_tags_count > 0 || needs_publish_branch) && has_commits;
     let push_base = if needs_publish_branch {
         s.i18n.t(s.locale, "app.pushBranch")
     } else {
         s.i18n.t(s.locale, "app.push")
     };
-    let push_label = if push_count > 0 {
-        format!("{push_base} ↑{push_count}")
-    } else {
-        push_base.to_string()
+    let push_label = match (push_count > 0, unpushed_tags_count > 0) {
+        (true, true) => format!("{push_base} ↑{push_count} · {tag_indicator}"),
+        (true, false) => format!("{push_base} ↑{push_count}"),
+        (false, true) => format!("{push_base} {tag_indicator}"),
+        (false, false) => push_base.to_string(),
     };
 
     let (display_repo_name, display_repo_folder) = if has_repo {
@@ -291,7 +303,7 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
                         .h(28.0)
                         .px(9.0)
                         .center()
-                        .fill(if (push_count > 0 || needs_publish_branch) && has_commits {
+                        .fill(if has_push_pending {
                             c(t.bg_selected)
                         } else {
                             c(t.surface_elevated)
@@ -306,7 +318,7 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
                             s.push_origin();
                         })
                         .child(text(push_label).font(type_::BODY).color(
-                            if (push_count > 0 || needs_publish_branch) && has_commits {
+                            if has_push_pending {
                                 c(t.text_accent)
                             } else {
                                 c(t.text)
