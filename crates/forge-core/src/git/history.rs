@@ -356,8 +356,7 @@ pub fn get_history_with_options(
                 "--topo-order",
                 "--shortstat",
                 "--decorate=full",
-                "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%D%x1f%P",
-                "--date=format:%Y-%m-%d %H:%M",
+                "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%D%x1f%P",
             ];
             if let Some(ref branch_list) = branches {
                 let valid_branches: Vec<&str> = branch_list
@@ -553,9 +552,8 @@ pub fn get_commit_detail(repo: &str, sha: &str) -> Result<CommitDetail, String> 
             "--first-parent",
             "--root",
             "--no-color",
-            "--date=short",
             "--name-status",
-            "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b%x1e",
+            "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e",
             valid_sha,
         ],
     )?;
@@ -635,8 +633,7 @@ pub fn get_file_history(
             "--follow",
             "--shortstat",
             "--decorate=full",
-            "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%D%x1f%P",
-            "--date=format:%Y-%m-%d %H:%M",
+            "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%D%x1f%P",
             "--",
             valid_path,
         ],
@@ -989,6 +986,13 @@ mod tests {
         assert_eq!(commit.files_changed, Some(2));
         assert_eq!(commit.insertions, Some(13));
         assert_eq!(commit.deletions, Some(2));
+    }
+
+    #[test]
+    fn parse_log_entry_preserves_iso8601_timezone_offset() {
+        let entry = "\x1e60851e80870012f4e83bb8337d81be80ec2831b4\x1f60851e8\x1foctocat\x1foctocat@example.com\x1f2026-12-29T11:42:29+07:00\x1ffix(history): keep timezone offset\x1fHEAD -> refs/heads/staging\x1f3b870f69f1c1c2b020d7d68a8ffaad60a6c63dcc\n";
+        let commit = parse_log_line(entry).unwrap();
+        assert_eq!(commit.date, "2026-12-29T11:42:29+07:00");
     }
 
     #[test]
