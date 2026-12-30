@@ -3632,7 +3632,7 @@ mod tests {
     #[test]
     fn toast_headers_and_passive_status_follow_locale() {
         let mut s = sample_repo_state();
-        s.locale = Locale::Id;
+        s.locale = forge_i18n::Locale::Id;
         assert_eq!(s.i18n.t(s.locale, "toast.headerError"), "Kesalahan");
         assert_eq!(s.i18n.t(s.locale, "toast.headerNotice"), "Pemberitahuan");
         assert_eq!(s.i18n.t(s.locale, "toast.headerUpdate"), "Pembaruan Tersedia");
