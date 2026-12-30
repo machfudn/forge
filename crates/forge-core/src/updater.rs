@@ -931,7 +931,6 @@ fn apply_windows_update(
 ) -> Result<UpdateApplyResult, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
 
     let current_exe =
         std::env::current_exe().map_err(|e| format!("Gagal menentukan lokasi executable saat ini: {e}"))?;
@@ -1102,7 +1101,7 @@ Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
         .arg(&payload_path)
         .arg(&current_exe)
         .arg(stage_dir)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
