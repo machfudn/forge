@@ -2761,11 +2761,8 @@ impl ForgeAppState {
         self.terminal_event_rx = Some(Arc::new(std::sync::Mutex::new(bg_rx)));
 
         let manager = Arc::clone(&self.terminal_manager);
-        let shell_cmd = match tab.shell_kind.as_str() {
-            "cmd" if cfg!(windows) => format!("cmd /C {cmd}"),
-            "bash" if cfg!(windows) => format!("bash -lc \"{}\"", cmd.replace('"', "\\\"")),
-            _ => cmd.clone(),
-        };
+        let shell_kind = tab.shell_kind.clone();
+        let cmd_exec = cmd.clone();
         let is_git_cmd = cmd.to_ascii_lowercase().starts_with("git ")
             || cmd.to_ascii_lowercase().starts_with("gh ");
 
@@ -2788,7 +2785,13 @@ impl ForgeAppState {
                 }
             });
 
-            match manager.exec_command(&tab_id, &shell_cmd, &repo, Some(ev_tx)) {
+            match manager.exec_command_with_shell(
+                &tab_id,
+                &cmd_exec,
+                &repo,
+                Some(shell_kind.as_str()),
+                Some(ev_tx),
+            ) {
                 Ok(res) => {
                     let _ = reader_handle.join();
                     let _ = bg_tx.send(TerminalBgMsg::Exit {
@@ -5284,6 +5287,7 @@ mod status_tooltip_tests {
                 is_installed: true,
                 is_detected: true,
                 supports_folders: true,
+                is_cli: false,
             },
             AvailableEditor {
                 id: "code".into(),
@@ -5292,6 +5296,7 @@ mod status_tooltip_tests {
                 is_installed: true,
                 is_detected: true,
                 supports_folders: true,
+                is_cli: false,
             },
             AvailableEditor {
                 id: "cursor".into(),
@@ -5300,6 +5305,7 @@ mod status_tooltip_tests {
                 is_installed: false,
                 is_detected: false,
                 supports_folders: true,
+                is_cli: false,
             },
         ]
     }

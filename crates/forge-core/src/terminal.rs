@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -144,6 +144,17 @@ impl TerminalManager {
         repo_fallback: &str,
         tx: Option<Sender<TerminalEvent>>,
     ) -> Result<TerminalExecResult, String> {
+        self.exec_command_with_shell(session_id, command, repo_fallback, None, tx)
+    }
+
+    pub fn exec_command_with_shell(
+        &self,
+        session_id: &str,
+        command: &str,
+        repo_fallback: &str,
+        shell_kind: Option<&str>,
+        tx: Option<Sender<TerminalEvent>>,
+    ) -> Result<TerminalExecResult, String> {
         let cwd = self.resolve_cwd(session_id, repo_fallback);
         let trimmed = command.trim();
         if let Some(rest) = trimmed.strip_prefix("cd ") {
@@ -175,15 +186,41 @@ impl TerminalManager {
         }
 
         #[cfg(target_os = "windows")]
-        let mut cmd = {
-            let mut c = Command::new("powershell.exe");
-            c.args(["-NoLogo", "-NoProfile", "-Command", command]);
-            c
+        let mut cmd = match shell_kind
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("cmd") => {
+                let mut c = crate::system::command_no_window("cmd.exe");
+                c.args(["/D", "/S", "/C", command]);
+                c
+            }
+            Some("bash") => {
+                let mut c = crate::system::command_no_window("bash");
+                c.args(["-lc", command]);
+                c
+            }
+            _ => {
+                let mut c = crate::system::command_no_window("powershell.exe");
+                c.args(["-NoLogo", "-NoProfile", "-Command", command]);
+                c
+            }
         };
         #[cfg(not(target_os = "windows"))]
         let mut cmd = {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            let mut c = Command::new(shell);
+            let shell = match shell_kind
+                .map(str::trim)
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
+                Some("zsh") if Path::new("/bin/zsh").exists() => "/bin/zsh".to_string(),
+                Some("bash") if Path::new("/bin/bash").exists() => "/bin/bash".to_string(),
+                Some("fish") if Path::new("/usr/bin/fish").exists() => "/usr/bin/fish".to_string(),
+                Some("sh") if Path::new("/bin/sh").exists() => "/bin/sh".to_string(),
+                _ => std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
+            };
+            let mut c = crate::system::command_no_window(shell);
             c.args(["-c", command]);
             c
         };
@@ -292,6 +329,23 @@ mod tests {
         assert!(events.iter().any(|e| matches!(
             e,
             TerminalEvent::Output(o) if o.text.contains("hello_forge_terminal")
+        )));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn terminal_manager_execs_cmd_shell_directly() {
+        let tm = TerminalManager::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let res = tm
+            .exec_command_with_shell("test-cmd", "echo %OS%", ".", Some("cmd"), Some(tx))
+            .expect("cmd exec should succeed");
+        assert_eq!(res.exit_code, 0);
+
+        let events: Vec<_> = rx.try_iter().collect();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            TerminalEvent::Output(o) if o.text.contains("Windows_NT")
         )));
     }
 }
