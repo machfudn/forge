@@ -110,10 +110,11 @@ pub fn is_cli_editor_name(name_or_path: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    let stem = Path::new(trimmed)
+    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let stem = Path::new(basename)
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or(trimmed)
+        .unwrap_or(basename)
         .to_ascii_lowercase();
     KNOWN_CLI_EDITORS.contains(&stem.as_str())
 }
