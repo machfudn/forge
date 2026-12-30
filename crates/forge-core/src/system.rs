@@ -88,6 +88,183 @@ pub fn open_in_file_manager(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+const KNOWN_CLI_EDITORS: &[&str] = &[
+    "nvim", "vim", "vi", "nano", "hx", "helix", "micro", "emacs", "kak", "less",
+];
+
+#[cfg(target_os = "linux")]
+const LINUX_TERMINALS: &[&str] = &[
+    "xdg-terminal-exec",
+    "x-terminal-emulator",
+    "gnome-terminal",
+    "ptyxis",
+    "alacritty",
+    "kitty",
+    "konsole",
+    "xfce4-terminal",
+    "xterm",
+];
+
+pub fn is_cli_editor_name(name_or_path: &str) -> bool {
+    let trimmed = name_or_path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let stem = Path::new(trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    KNOWN_CLI_EDITORS.contains(&stem.as_str())
+}
+
+#[cfg(target_os = "windows")]
+fn is_windows_pe_console_exe(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buf = vec![0u8; 4096];
+    let Ok(read) = file.read(&mut buf) else {
+        return false;
+    };
+    let data = &buf[..read];
+    if data.len() < 0x40 || &data[0..2] != b"MZ" {
+        return false;
+    }
+    let pe_offset = u32::from_le_bytes([data[0x3c], data[0x3d], data[0x3e], data[0x3f]]) as usize;
+    if pe_offset + 24 > data.len() || &data[pe_offset..pe_offset + 4] != b"PE\0\0" {
+        return false;
+    }
+    let opt_offset = pe_offset + 24;
+    // IMAGE_OPTIONAL_HEADER.Subsystem is at offset 68 (both PE32 and PE32+)
+    if opt_offset + 70 > data.len() {
+        return false;
+    }
+    let magic = u16::from_le_bytes([data[opt_offset], data[opt_offset + 1]]);
+    if magic != 0x10b && magic != 0x20b {
+        return false;
+    }
+    let subsystem = u16::from_le_bytes([data[opt_offset + 68], data[opt_offset + 69]]);
+    subsystem == 3 // IMAGE_SUBSYSTEM_WINDOWS_CUI
+}
+
+pub fn is_cli_editor_target(editor_or_path: &str) -> bool {
+    let trimmed = editor_or_path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if is_cli_editor_name(trimmed) {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if trimmed.to_ascii_lowercase().ends_with(".exe") {
+            let p = Path::new(trimmed);
+            if p.is_file() && is_windows_pe_console_exe(p) {
+                return true;
+            }
+            if let Some(found) = find_executable(trimmed) {
+                return is_windows_pe_console_exe(&found);
+            }
+        }
+    }
+    false
+}
+
+fn resolve_editor_working_dir(target: &Path) -> PathBuf {
+    if target.is_dir() {
+        target.to_path_buf()
+    } else if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            parent.to_path_buf()
+        } else {
+            PathBuf::from(".")
+        }
+    } else {
+        PathBuf::from(".")
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn posix_shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn launch_cli_in_os_terminal(editor_exe: &Path, target: &Path) -> Result<(), String> {
+    let work_dir = resolve_editor_working_dir(target);
+
+    #[cfg(target_os = "windows")]
+    {
+        // Prefer Windows Terminal (same priority as open_in_terminal)
+        if Command::new("wt.exe")
+            .arg("-d")
+            .arg(&work_dir)
+            .arg("--")
+            .arg(editor_exe)
+            .arg(target)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+        // Fallback: spawn directly WITHOUT CREATE_NO_WINDOW so Windows allocates a visible conhost window
+        Command::new(editor_exe)
+            .arg(target)
+            .current_dir(&work_dir)
+            .spawn()
+            .map_err(|e| format!("Gagal membuka editor CLI di terminal: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "cd {} && {} {}",
+            posix_shell_quote(&work_dir.to_string_lossy()),
+            posix_shell_quote(&editor_exe.to_string_lossy()),
+            posix_shell_quote(&target.to_string_lossy()),
+        );
+        let escaped_osa = script.replace('\\', "\\\\").replace('"', "\\\"");
+        Command::new("osascript")
+            .args([
+                "-e",
+                &format!("tell application \"Terminal\" to do script \"{escaped_osa}\""),
+                "-e",
+                "tell application \"Terminal\" to activate",
+            ])
+            .spawn()
+            .map_err(|e| format!("Gagal membuka editor CLI di Terminal macOS: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        for term in LINUX_TERMINALS {
+            let mut cmd = Command::new(term);
+            cmd.current_dir(&work_dir);
+            match *term {
+                "gnome-terminal" | "ptyxis" | "xdg-terminal-exec" => {
+                    cmd.arg("--").arg(editor_exe).arg(target);
+                }
+                _ => {
+                    cmd.arg("-e").arg(editor_exe).arg(target);
+                }
+            }
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        return Err("Terminal emulator tidak ditemukan pada sistem".into());
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (editor_exe, target, work_dir);
+        Err("Platform tidak mendukung peluncuran editor CLI di terminal eksternal".into())
+    }
+}
+
 pub fn open_in_terminal(path: &str) -> Result<(), String> {
     let p = Path::new(path.trim());
     if !p.exists() {
@@ -120,19 +297,8 @@ pub fn open_in_terminal(path: &str) -> Result<(), String> {
 
     #[cfg(target_os = "linux")]
     {
-        let terminals = [
-            "xdg-terminal-exec",
-            "x-terminal-emulator",
-            "gnome-terminal",
-            "ptyxis",
-            "alacritty",
-            "kitty",
-            "konsole",
-            "xfce4-terminal",
-            "xterm",
-        ];
         let mut started = false;
-        for term in terminals {
+        for term in LINUX_TERMINALS {
             if Command::new(term).current_dir(p).spawn().is_ok() {
                 started = true;
                 break;
@@ -266,6 +432,8 @@ pub struct AvailableEditor {
     pub is_installed: bool,
     pub is_detected: bool,
     pub supports_folders: bool,
+    #[serde(default)]
+    pub is_cli: bool,
 }
 
 pub fn find_executable(name_or_path: &str) -> Option<PathBuf> {
@@ -846,6 +1014,7 @@ pub fn detect_available_editors() -> Vec<AvailableEditor> {
         is_installed: true,
         is_detected: true,
         supports_folders: sys_supports_folders,
+        is_cli: false,
     });
 
     struct PresetSpec {
@@ -886,6 +1055,7 @@ pub fn detect_available_editors() -> Vec<AvailableEditor> {
             is_installed: is_inst,
             is_detected: is_inst,
             supports_folders: spec.supports_folders,
+            is_cli: is_cli_editor_name(spec.id),
         });
     }
 
@@ -1004,16 +1174,13 @@ fn windows_known_editor_paths(editor: &str) -> Vec<std::path::PathBuf> {
 fn open_with_system_default(p: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
         if p.is_file() && is_windows_executable_or_script(p) {
             if let Some(txt_exe) = resolve_windows_txt_default_exe() {
-                if Command::new(&txt_exe).arg(p).spawn().is_ok() {
+                if command_no_window(&txt_exe).arg(p).spawn().is_ok() {
                     return Ok(());
                 }
             }
-            Command::new("notepad.exe")
+            command_no_window("notepad.exe")
                 .arg(p)
                 .spawn()
                 .map_err(|e| format!("Gagal membuka file dengan editor teks default sistem: {e}"))?;
@@ -1023,7 +1190,7 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
         if p.is_dir() {
             if let Some(txt_exe) = resolve_windows_txt_default_exe() {
                 if is_folder_capable_editor_exe(&txt_exe)
-                    && Command::new(&txt_exe).arg(p).spawn().is_ok()
+                    && command_no_window(&txt_exe).arg(p).spawn().is_ok()
                 {
                     return Ok(());
                 }
@@ -1034,17 +1201,8 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
                 if editor.supports_folders && editor.is_installed && editor.id != "system" {
                     if let Some(ref path_str) = editor.path {
                         let candidate = PathBuf::from(path_str);
-                        if candidate.is_file() {
-                            let mut cmd = Command::new(&candidate);
-                            cmd.arg(p);
-                            if path_str.to_ascii_lowercase().ends_with(".cmd")
-                                || path_str.to_ascii_lowercase().ends_with(".bat")
-                            {
-                                cmd.creation_flags(CREATE_NO_WINDOW);
-                            }
-                            if cmd.spawn().is_ok() {
-                                return Ok(());
-                            }
+                        if candidate.is_file() && command_no_window(&candidate).arg(p).spawn().is_ok() {
+                            return Ok(());
                         }
                     }
                 }
@@ -1055,7 +1213,7 @@ fn open_with_system_default(p: &Path) -> Result<(), String> {
             return Ok(());
         }
         if p.is_file() {
-            Command::new("notepad.exe")
+            command_no_window("notepad.exe")
                 .arg(p)
                 .spawn()
                 .map_err(|e| format!("Gagal membuka file dengan aplikasi default sistem: {e}"))?;
@@ -1096,9 +1254,6 @@ pub fn open_in_editor(path: &str, editor_name: Option<&str>) -> Result<(), Strin
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
         if p.is_dir() && matches!(editor.to_ascii_lowercase().as_str(), "notepad" | "notepad.exe") {
             return Err(
                 "Notepad hanya mendukung membuka file, bukan folder repositori. Pilih file terlebih dahulu atau ubah editor di Pengaturan."
@@ -1110,17 +1265,15 @@ pub fn open_in_editor(path: &str, editor_name: Option<&str>) -> Result<(), Strin
         if editor.contains('/') || editor.contains('\\') {
             let direct = Path::new(editor);
             if direct.is_file() {
-                let mut cmd = Command::new(direct);
-                cmd.arg(p);
-                if editor.to_ascii_lowercase().ends_with(".cmd")
-                    || editor.to_ascii_lowercase().ends_with(".bat")
-                {
-                    cmd.creation_flags(CREATE_NO_WINDOW);
+                if is_cli_editor_target(editor) {
+                    return launch_cli_in_os_terminal(direct, p);
                 }
-                if cmd.spawn().is_ok() {
+                if command_no_window(direct).arg(p).spawn().is_ok() {
                     return Ok(());
                 }
-            } else if Command::new(editor).arg(p).spawn().is_ok() {
+            } else if is_cli_editor_target(editor) {
+                return launch_cli_in_os_terminal(Path::new(editor), p);
+            } else if command_no_window(editor).arg(p).spawn().is_ok() {
                 return Ok(());
             }
             return Err(format!(
@@ -1134,40 +1287,48 @@ pub fn open_in_editor(path: &str, editor_name: Option<&str>) -> Result<(), Strin
             if let Some(ref path_str) = matched.path {
                 let candidate = PathBuf::from(path_str);
                 if candidate.is_file() {
-                    let mut cmd = Command::new(&candidate);
-                    cmd.arg(p);
-                    if path_str.to_ascii_lowercase().ends_with(".cmd")
-                        || path_str.to_ascii_lowercase().ends_with(".bat")
-                    {
-                        cmd.creation_flags(CREATE_NO_WINDOW);
+                    if matched.is_cli || is_cli_editor_target(path_str) {
+                        return launch_cli_in_os_terminal(&candidate, p);
                     }
-                    if cmd.spawn().is_ok() {
+                    if command_no_window(&candidate).arg(p).spawn().is_ok() {
                         return Ok(());
                     }
                 }
             }
         }
 
-        // 3. Fallbacks: direct command, .cmd, .exe, windows_known_editor_paths
-        if Command::new(editor).arg(p).spawn().is_ok() {
+        // 3. CLI editor resolved from PATH -> launch in OS default terminal
+        if let Some(found) = find_executable(editor) {
+            if is_cli_editor_name(editor) || is_cli_editor_target(&found.to_string_lossy()) {
+                return launch_cli_in_os_terminal(&found, p);
+            }
+        }
+        if is_cli_editor_name(editor) && launch_cli_in_os_terminal(Path::new(editor), p).is_ok() {
+            return Ok(());
+        }
+
+        // 4. Fallbacks: direct command, .cmd, .exe, windows_known_editor_paths
+        if command_no_window(editor).arg(p).spawn().is_ok() {
             return Ok(());
         }
         if !editor.to_ascii_lowercase().ends_with(".cmd")
-            && Command::new(format!("{editor}.cmd"))
+            && command_no_window(format!("{editor}.cmd"))
                 .arg(p)
-                .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .is_ok()
         {
             return Ok(());
         }
         if !editor.to_ascii_lowercase().ends_with(".exe")
-            && Command::new(format!("{editor}.exe")).arg(p).spawn().is_ok()
+            && command_no_window(format!("{editor}.exe"))
+                .arg(p)
+                .spawn()
+                .is_ok()
         {
             return Ok(());
         }
         for candidate in windows_known_editor_paths(editor) {
-            if candidate.is_file() && Command::new(&candidate).arg(p).spawn().is_ok() {
+            if candidate.is_file() && command_no_window(&candidate).arg(p).spawn().is_ok() {
                 return Ok(());
             }
         }
@@ -1203,10 +1364,16 @@ pub fn open_in_editor(path: &str, editor_name: Option<&str>) -> Result<(), Strin
                         if Command::new("open").args(["-a", path_str]).arg(p).spawn().is_ok() {
                             return Ok(());
                         }
+                    } else if matched.is_cli || is_cli_editor_name(path_str) {
+                        return launch_cli_in_os_terminal(Path::new(path_str), p);
                     } else if Command::new(path_str).arg(p).spawn().is_ok() {
                         return Ok(());
                     }
                 }
+            }
+            if is_cli_editor_name(editor) {
+                let target_exe = find_executable(editor).unwrap_or_else(|| PathBuf::from(editor));
+                return launch_cli_in_os_terminal(&target_exe, p);
             }
             if Command::new(editor).arg(p).spawn().is_ok() {
                 return Ok(());
@@ -1245,10 +1412,17 @@ pub fn open_in_editor(path: &str, editor_name: Option<&str>) -> Result<(), Strin
         let available = detect_available_editors();
         if let Some(matched) = available.iter().find(|e| e.id.eq_ignore_ascii_case(editor)) {
             if let Some(ref path_str) = matched.path {
+                if matched.is_cli || is_cli_editor_name(path_str) {
+                    return launch_cli_in_os_terminal(Path::new(path_str), p);
+                }
                 if Command::new(path_str).arg(p).spawn().is_ok() {
                     return Ok(());
                 }
             }
+        }
+        if is_cli_editor_name(editor) {
+            let target_exe = find_executable(editor).unwrap_or_else(|| PathBuf::from(editor));
+            return launch_cli_in_os_terminal(&target_exe, p);
         }
         if Command::new(editor).arg(p).spawn().is_ok() {
             return Ok(());
@@ -1358,6 +1532,48 @@ mod tests {
     fn formats_windows_explorer_select_arg() {
         let arg = format_windows_explorer_select_arg(Path::new("C:/Development/my repo/file.ts")).unwrap();
         assert_eq!(arg, r#"/select,"C:\Development\my repo\file.ts""#);
+    }
+
+    #[test]
+    fn detects_known_cli_editors_and_rejects_gui_editors() {
+        assert!(is_cli_editor_name("nvim"));
+        assert!(is_cli_editor_name("vim"));
+        assert!(is_cli_editor_name("nano"));
+        assert!(is_cli_editor_name("hx"));
+        assert!(is_cli_editor_name(r"C:\tools\nvim.exe"));
+        assert!(!is_cli_editor_name("code"));
+        assert!(!is_cli_editor_name("zed"));
+        assert!(!is_cli_editor_name("notepad++"));
+        assert!(!is_cli_editor_name(""));
+    }
+
+    #[test]
+    fn resolves_editor_working_dir_for_file_and_folder() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-ed-wd-{nanos}"));
+        let file = root.join("hello.rs");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&file, "fn main() {}").unwrap();
+
+        assert_eq!(resolve_editor_working_dir(&root), root);
+        assert_eq!(resolve_editor_working_dir(&file), root);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn quotes_posix_shell_args_safely() {
+        assert_eq!(posix_shell_quote("/tmp/my file"), "'/tmp/my file'");
+        assert_eq!(posix_shell_quote("/tmp/it's here"), "'/tmp/it'\\''s here'");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn detects_windows_pe_console_vs_gui_subsystem() {
+        assert!(is_windows_pe_console_exe(Path::new(r"C:\Windows\System32\cmd.exe")));
+        assert!(!is_windows_pe_console_exe(Path::new(r"C:\Windows\System32\notepad.exe")));
+        assert!(!is_windows_pe_console_exe(Path::new(r"C:\Windows\System32\does_not_exist.exe")));
     }
 
     #[test]
