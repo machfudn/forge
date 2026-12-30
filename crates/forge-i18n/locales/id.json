@@ -1042,6 +1042,8 @@
       "tabSafety": "Keamanan & Sync",
       "tabUpdates": "Pembaruan",
       "tabAi": "AI Kustom",
+      "tabTerminal": "Terminal",
+      "tabTerminalDesc": "Atur shell terdeteksi, profil kustom, gaya kursor, ukuran font, dan batas scrollback.",
       "tabGitDesc": "Atur nama dan email pembuat commit untuk repositori ini maupun global.",
       "tabAppearanceDesc": "Pilih bahasa antarmuka, tema warna, dan editor kode eksternal.",
       "tabSafetyDesc": "Atur sinkronisasi latar belakang dan konfirmasi sebelum aksi berisiko.",

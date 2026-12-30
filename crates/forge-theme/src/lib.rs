@@ -122,7 +122,145 @@ pub struct ForgeTokens {
     pub hard_shadow: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalPalette {
+    pub bg: Rgba,
+    pub fg: Rgba,
+    pub cursor: Rgba,
+    pub cursor_text: Rgba,
+    pub selection_bg: Rgba,
+    pub match_bg: Rgba,
+    pub match_active_bg: Rgba,
+    /// Standard 16 ANSI colors (0..7 normal, 8..15 bright).
+    pub ansi: [Rgba; 16],
+}
+
 impl ForgeTokens {
+    pub fn terminal_palette(&self, skin: Skin, mode: ThemeMode) -> TerminalPalette {
+        match (skin, mode) {
+            (Skin::Default, ThemeMode::Dark) => TerminalPalette {
+                bg: hex(0x0D1117),
+                fg: hex(0xE6EDF3),
+                cursor: hex(0x58A6FF),
+                cursor_text: hex(0x0D1117),
+                selection_bg: hex_a(0x388BFD, 0.30),
+                match_bg: hex_a(0xD29922, 0.35),
+                match_active_bg: hex_a(0xFF9F1C, 0.65),
+                ansi: [
+                    hex(0x484F58), hex(0xFF7B72), hex(0x3FB950), hex(0xD29922),
+                    hex(0x58A6FF), hex(0xBC8CFF), hex(0x39C5CF), hex(0xB1BAC4),
+                    hex(0x6E7681), hex(0xFFA198), hex(0x56D364), hex(0xE3B341),
+                    hex(0x79C0FF), hex(0xD2A8FF), hex(0x56D4DD), hex(0xFFFFFF),
+                ],
+            },
+            (Skin::Default, ThemeMode::Light) => TerminalPalette {
+                bg: hex(0xFFFFFF),
+                fg: hex(0x1F2328),
+                cursor: hex(0x0969DA),
+                cursor_text: hex(0xFFFFFF),
+                selection_bg: hex_a(0x0969DA, 0.22),
+                match_bg: hex_a(0x9A6700, 0.26),
+                match_active_bg: hex_a(0xE3A008, 0.55),
+                ansi: [
+                    hex(0x24292F), hex(0xCF222E), hex(0x116329), hex(0x4D2D00),
+                    hex(0x0969DA), hex(0x8250DF), hex(0x1B7C83), hex(0x6E7781),
+                    hex(0x57606A), hex(0xA40E26), hex(0x1A7F37), hex(0x633C01),
+                    hex(0x218BFF), hex(0xA475F9), hex(0x3192AA), hex(0x8C959F),
+                ],
+            },
+            (Skin::Blueprint, ThemeMode::Dark) => TerminalPalette {
+                bg: hex(0x081625),
+                fg: hex(0xE8F1F8),
+                cursor: hex(0x3FB2FF),
+                cursor_text: hex(0x081625),
+                selection_bg: hex_a(0x3FB2FF, 0.28),
+                match_bg: hex_a(0xFFCE7A, 0.32),
+                match_active_bg: hex_a(0xFFCE7A, 0.65),
+                ansi: [
+                    hex(0x1D3A52), hex(0xFF8A8A), hex(0x8FE6B4), hex(0xFFCE7A),
+                    hex(0x5CC8FF), hex(0xC5A8FF), hex(0x6EE7E7), hex(0xB9CBDB),
+                    hex(0x4E728E), hex(0xFFB3B3), hex(0xB2F2CE), hex(0xFFE0A3),
+                    hex(0x8CD9FF), hex(0xDAC7FF), hex(0x9CF2F2), hex(0xFFFFFF),
+                ],
+            },
+            (Skin::Blueprint, ThemeMode::Light) => TerminalPalette {
+                bg: hex(0xF9FBFD),
+                fg: hex(0x12263A),
+                cursor: hex(0x0B6BCB),
+                cursor_text: hex(0xFFFFFF),
+                selection_bg: hex_a(0x0B6BCB, 0.20),
+                match_bg: hex_a(0x7A4B00, 0.24),
+                match_active_bg: hex_a(0xD97706, 0.50),
+                ansi: [
+                    hex(0x12263A), hex(0xB3261E), hex(0x0C5A30), hex(0x7A4B00),
+                    hex(0x0B6BCB), hex(0x6B3FA0), hex(0x006B7D), hex(0x566D82),
+                    hex(0x2F4A63), hex(0xD93025), hex(0x147A42), hex(0x9C6500),
+                    hex(0x1D82E6), hex(0x8A56CC), hex(0x008DA6), hex(0x7D93A8),
+                ],
+            },
+            (Skin::Neobrutalism, ThemeMode::Dark) => TerminalPalette {
+                bg: hex(0x0C0C0C),
+                fg: hex(0xF5F2E8),
+                cursor: hex(0xFF5A1A),
+                cursor_text: hex(0x0C0C0C),
+                selection_bg: hex_a(0xFF5A1A, 0.32),
+                match_bg: hex_a(0xFFD166, 0.32),
+                match_active_bg: hex_a(0xFF5A1A, 0.65),
+                ansi: [
+                    hex(0x33332F), hex(0xFF6B81), hex(0x7EE2A8), hex(0xFFD166),
+                    hex(0x66B2FF), hex(0xD6A2FF), hex(0x5CE1E6), hex(0xD2CEC4),
+                    hex(0x66665E), hex(0xFF9AAB), hex(0xA6F0C5), hex(0xFFE299),
+                    hex(0x99CCFF), hex(0xE5C4FF), hex(0x99F0F3), hex(0xFFFFFF),
+                ],
+            },
+            (Skin::Neobrutalism, ThemeMode::Light) => TerminalPalette {
+                bg: hex(0xFFFDF7),
+                fg: hex(0x0B0B0B),
+                cursor: hex(0xFF4D00),
+                cursor_text: hex(0xFFFDF7),
+                selection_bg: hex_a(0xFF4D00, 0.24),
+                match_bg: hex_a(0xFFD166, 0.50),
+                match_active_bg: hex_a(0xFF4D00, 0.45),
+                ansi: [
+                    hex(0x0B0B0B), hex(0xC81E3A), hex(0x0A4D1C), hex(0x7A4A00),
+                    hex(0x0047AB), hex(0x7B2CBF), hex(0x006A71), hex(0x5E594E),
+                    hex(0x3B3731), hex(0xE11D48), hex(0x15803D), hex(0xA16207),
+                    hex(0x1D4ED8), hex(0x9333EA), hex(0x0E7490), hex(0x7A7467),
+                ],
+            },
+            (Skin::Riso, ThemeMode::Dark) => TerminalPalette {
+                bg: hex(0x14110F),
+                fg: hex(0xF7F0E2),
+                cursor: hex(0xFF48B0),
+                cursor_text: hex(0x14110F),
+                selection_bg: hex_a(0xFF48B0, 0.30),
+                match_bg: hex_a(0xFFD28A, 0.32),
+                match_active_bg: hex_a(0x2F9FD8, 0.55),
+                ansi: [
+                    hex(0x362E29), hex(0xFF6B8B), hex(0x86E0A8), hex(0xFFD28A),
+                    hex(0x66C2F0), hex(0xFF9AD2), hex(0x70E0D8), hex(0xD8CFBE),
+                    hex(0x6B6054), hex(0xFF9AB3), hex(0xB2F0C9), hex(0xFFE4B5),
+                    hex(0x99D6F7), hex(0xFFC2E4), hex(0xA8F0EA), hex(0xFFFDF7),
+                ],
+            },
+            (Skin::Riso, ThemeMode::Light) => TerminalPalette {
+                bg: hex(0xFFFDF7),
+                fg: hex(0x16120F),
+                cursor: hex(0x005F9E),
+                cursor_text: hex(0xFFFDF7),
+                selection_bg: hex_a(0xFF48B0, 0.24),
+                match_bg: hex_a(0xFFE2A8, 0.65),
+                match_active_bg: hex_a(0x005F9E, 0.35),
+                ansi: [
+                    hex(0x16120F), hex(0xB3123A), hex(0x1C5A2E), hex(0x7A4A00),
+                    hex(0x005F9E), hex(0x9C1B6E), hex(0x006B7D), hex(0x6B6357),
+                    hex(0x3B352D), hex(0xD91E4E), hex(0x267A3F), hex(0xA36300),
+                    hex(0x007ACA), hex(0xCC2491), hex(0x008DA6), hex(0x8F8577),
+                ],
+            },
+        }
+    }
+
     pub fn for_theme(skin: Skin, mode: ThemeMode) -> Self {
         match (skin, mode) {
             (Skin::Default, ThemeMode::Dark) => Self {
@@ -581,6 +719,22 @@ mod tests {
                 assert_eq!(t.bg[3], 1.0);
                 assert_eq!(t.text[3], 1.0);
                 assert!(t.border_width >= 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn all_skins_and_modes_produce_valid_terminal_palettes() {
+        for skin in Skin::ALL {
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                let t = ForgeTokens::for_theme(skin, mode);
+                let p = t.terminal_palette(skin, mode);
+                assert_eq!(p.bg[3], 1.0);
+                assert_eq!(p.fg[3], 1.0);
+                assert_eq!(p.cursor[3], 1.0);
+                for color in p.ansi {
+                    assert_eq!(color[3], 1.0);
+                }
             }
         }
     }

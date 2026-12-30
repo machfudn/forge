@@ -1042,6 +1042,8 @@
       "tabSafety": "Safety & Sync",
       "tabUpdates": "Updates",
       "tabAi": "Custom AI",
+      "tabTerminal": "Terminal",
+      "tabTerminalDesc": "Configure detected shells, custom profiles, cursor style, font size, and scrollback buffer.",
       "tabGitDesc": "Set the commit author name and email for this repository or globally.",
       "tabAppearanceDesc": "Choose interface language, color theme, and external code editor.",
       "tabSafetyDesc": "Configure background remote fetch and confirmation safeguards.",
