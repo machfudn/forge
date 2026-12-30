@@ -437,7 +437,6 @@ mod tests {
 
     #[test]
     fn test_undo_last_commit_rejects_pushed_head() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-undo-pushed-test-{nanos}"));
@@ -446,7 +445,7 @@ mod tests {
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(&local).unwrap();
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&bare, &["init", "--bare"]);
@@ -475,13 +474,12 @@ mod tests {
 
     #[test]
     fn test_undo_last_commit_allows_unpushed_head() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-undo-unpushed-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init"]);

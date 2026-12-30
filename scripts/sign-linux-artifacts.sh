@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DIST_DIR="${1:-src-tauri/target/release/bundle}"
+DIST_DIR="${1:-target/release}"
 KEY_ID="${GPG_KEY_ID:-}"
 PASSPHRASE="${GPG_PASSPHRASE:-}"
 PUBLIC_KEY="packaging/keys/forge-desktop-release-public.asc"

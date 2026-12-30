@@ -13,6 +13,7 @@ use forge_core::ai::AiManager;
 use forge_core::git::{
     self, AccountManager, AheadBehind, BranchInfo, CommitDetail, CommitInfo, FileEntry, RepoStatus,
 };
+use forge_i18n::{I18n, Locale};
 use input::TextInput;
 use ratatui::{
     backend::CrosstermBackend,
@@ -240,6 +241,8 @@ Mouse: click sidebar pane to focus, wheel scrolls diff/history.
 
 struct App {
     repo: String,
+    i18n: I18n,
+    locale: Locale,
     ai: AiManager,
     accounts: AccountManager,
     data_dir: PathBuf,
@@ -266,9 +269,13 @@ struct App {
 }
 
 impl App {
-    fn new(repo: String, data_dir: PathBuf) -> Result<Self, String> {
+    fn new(repo: String, data_dir: PathBuf, locale: Locale) -> Result<Self, String> {
+        let i18n = I18n::new();
+        let ready = i18n.t(locale, "tui.statusReady").to_string();
         let mut app = Self {
             repo: repo.clone(),
+            i18n,
+            locale,
             ai: AiManager::new(data_dir.clone()),
             accounts: AccountManager::new(data_dir.clone()),
             data_dir,
@@ -291,7 +298,7 @@ impl App {
             stash_state: ListState::default(),
             history_state: ListState::default(),
             modal: Modal::None,
-            status_msg: "Ready".to_string(),
+            status_msg: ready,
         };
         app.refresh()?;
         Ok(app)
@@ -564,8 +571,8 @@ impl App {
     }
 }
 
-pub fn run(repo: &str, data_dir: &PathBuf) -> Result<(), String> {
-    let mut app = App::new(repo.to_string(), data_dir.clone())?;
+pub fn run(repo: &str, data_dir: &PathBuf, locale: Locale) -> Result<(), String> {
+    let mut app = App::new(repo.to_string(), data_dir.clone(), locale)?;
 
     std::panic::set_hook(Box::new(|info| {
         let _ = disable_raw_mode();

@@ -765,3 +765,64 @@ mod tests {
         );
     }
 }
+
+
+/// Suggested logical commit group for Smart Commit Grouping.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SmartCommitGroup {
+    pub scope: String,
+    pub suggested_title: String,
+    pub files: Vec<String>,
+}
+
+/// Group changed file paths into logical commit groups by top-level directory or area.
+pub fn group_changed_files_smartly(paths: &[String]) -> Vec<SmartCommitGroup> {
+    use std::collections::BTreeMap;
+    let mut buckets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for p in paths {
+        let normalized = p.replace('\\', "/");
+        let scope = if normalized.starts_with("docs/") || normalized.ends_with(".md") {
+            "docs".to_string()
+        } else if normalized.contains("test") {
+            "test".to_string()
+        } else if let Some((first, _)) = normalized.split_once('/') {
+            first.to_string()
+        } else {
+            "root".to_string()
+        };
+        buckets.entry(scope).or_default().push(p.clone());
+    }
+    buckets
+        .into_iter()
+        .map(|(scope, files)| SmartCommitGroup {
+            suggested_title: format!("chore({scope}): update {} file(s)", files.len()),
+            scope,
+            files,
+        })
+        .collect()
+}
+
+/// Build a structured prompt for generating a Pull Request description from a diff/commit list.
+pub fn build_pr_description_prompt(branch: &str, commits: &[String], diff_summary: &str) -> String {
+    let commit_list = if commits.is_empty() {
+        "(no commits)".to_string()
+    } else {
+        commits.join("\n- ")
+    };
+    let clipped_diff: String = diff_summary.chars().take(MAX_CONTEXT_CHARS).collect();
+    format!(
+        "Generate a concise, structured Pull Request description (Summary, Changes, Testing) for branch `{branch}`.\n\nCommits:\n- {commit_list}\n\nDiff summary:\n{clipped_diff}"
+    )
+}
+
+/// Build a prompt for AI-assisted merge/rebase conflict resolution.
+pub fn build_conflict_resolution_prompt(
+    file_path: &str,
+    ours_label: &str,
+    theirs_label: &str,
+    conflict_block: &str,
+) -> String {
+    format!(
+        "Resolve the Git conflict in `{file_path}` between `{ours_label}` (ours) and `{theirs_label}` (theirs). Return only the resolved code.\n\n{conflict_block}"
+    )
+}

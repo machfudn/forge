@@ -43,12 +43,17 @@ pub fn get_repo_config(repo: &str) -> Result<RepoConfig, String> {
         .unwrap_or_default();
     let mut cfg = parse_user_config_regexp(&out);
     let fmt = cli::run(repo, &["config", "--get", "extensions.objectFormat"])
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    if fmt == "sha256" {
-        cfg.object_format = "sha256".to_string();
-    }
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s == "sha256" || s == "sha1")
+        .or_else(|| {
+            cli::run(repo, &["rev-parse", "--show-object-format"])
+                .ok()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| s == "sha256" || s == "sha1")
+        })
+        .unwrap_or_else(|| "sha1".to_string());
+    cfg.object_format = fmt;
     Ok(cfg)
 }
 
@@ -161,6 +166,7 @@ pub struct RepoQuickSummary {
     pub has_remote: bool,
     pub has_upstream: bool,
     pub is_unborn: bool,
+    pub object_format: String,
 }
 
 fn run_git_no_lock(repo: &str, args: &[&str]) -> Option<String> {
@@ -195,9 +201,19 @@ pub fn inspect_repo_summary(path: &str) -> RepoQuickSummary {
         has_remote: false,
         has_upstream: false,
         is_unborn: false,
+        object_format: "sha1".to_string(),
     };
     if !is_git {
         return summary;
+    }
+
+    if let Some(fmt) = run_git_no_lock(path, &["config", "--get", "extensions.objectFormat"])
+        .or_else(|| run_git_no_lock(path, &["rev-parse", "--show-object-format"]))
+    {
+        let clean = fmt.trim().to_ascii_lowercase();
+        if clean == "sha256" || clean == "sha1" {
+            summary.object_format = clean;
+        }
     }
 
     if let Some(status_out) = run_git_no_lock(
@@ -515,6 +531,19 @@ mod tests {
         assert_eq!(check_index_lock(root.to_str().unwrap()).unwrap(), false);
         assert!(!lock_file.exists());
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn init_and_inspect_sha256_repository() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("forge-sha256-repo-{nanos}"));
+        init_repository(root.to_str().unwrap(), Some("main"), None, None, Some("sha256")).unwrap();
+        let cfg = get_repo_config(root.to_str().unwrap()).unwrap();
+        assert_eq!(cfg.object_format, "sha256");
+        let sum = inspect_repo_summary(root.to_str().unwrap());
+        assert_eq!(sum.object_format, "sha256");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

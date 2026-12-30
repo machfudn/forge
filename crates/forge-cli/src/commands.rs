@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use forge_core::ai::AiManager;
 use forge_core::diagnostics;
 use forge_core::git::{self, AccountManager};
+use forge_i18n::{I18n, Locale};
 
 #[derive(Parser, Debug)]
 #[command(name = "forge", version, about = "Forge CLI & Interactive TUI (cross-platform)")]
@@ -10,6 +11,10 @@ pub struct Cli {
     /// Path to Git repository (defaults to current directory)
     #[arg(short = 'C', long = "repo", global = true, default_value = ".")]
     pub repo: String,
+
+    /// UI language override (en or id)
+    #[arg(long = "lang", global = true)]
+    pub lang: Option<String>,
 
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -93,6 +98,30 @@ pub enum Commands {
     },
     /// Run system & git diagnostics
     Diag,
+    /// Manage git worktrees (list)
+    Worktree {
+        #[command(subcommand)]
+        action: Option<WorktreeAction>,
+    },
+    /// Manage git submodules (list)
+    Submodule {
+        #[command(subcommand)]
+        action: Option<SubmoduleAction>,
+    },
+    /// Inspect Git LFS status
+    Lfs,
+    /// Inspect GPG/SSH commit signing configuration
+    Signing,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorktreeAction {
+    List,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SubmoduleAction {
+    List,
 }
 
 #[derive(Subcommand, Debug)]
@@ -203,7 +232,45 @@ pub fn resolve_github_client_id(flag: Option<&str>, host: &str, data_dir: &Path)
     ))
 }
 
-pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), String> {
+pub fn parse_locale_code(raw: &str) -> Option<Locale> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "en" | "english" => Some(Locale::En),
+        "id" | "indonesian" | "bahasa" => Some(Locale::Id),
+        _ => None,
+    }
+}
+
+pub fn resolve_locale(cli_lang: Option<&str>, data_dir: &Path) -> Locale {
+    if let Some(raw) = cli_lang {
+        if let Some(loc) = parse_locale_code(raw) {
+            return loc;
+        }
+    }
+    if let Ok(env_val) = std::env::var("FORGE_LANG") {
+        if let Some(loc) = parse_locale_code(&env_val) {
+            return loc;
+        }
+    }
+    let prefs_path = data_dir.join("prefs.json");
+    if let Ok(raw) = std::fs::read_to_string(prefs_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(loc_str) = val.get("locale").and_then(|v| v.as_str()) {
+                if let Some(loc) = parse_locale_code(loc_str) {
+                    return loc;
+                }
+            }
+        }
+    }
+    Locale::En
+}
+
+pub fn run_command(
+    cmd: Commands,
+    repo: &str,
+    data_dir: &PathBuf,
+    i18n: &I18n,
+    locale: Locale,
+) -> Result<(), String> {
     let accounts = AccountManager::new(data_dir.clone());
     let ai = AiManager::new(data_dir.clone());
 
@@ -211,9 +278,9 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         Commands::Tui => unreachable!("Handled in main"),
         Commands::Status => {
             let st = git::inspect(repo)?;
-            println!("Branch: {}", st.branch);
+            println!("{}", i18n.t_with(locale, "cli.branchLabel", &[("branch", &st.branch)]));
             if st.files.is_empty() {
-                println!("Working tree clean.");
+                println!("{}", i18n.t(locale, "cli.workingTreeClean"));
             } else {
                 for f in &st.files {
                     let mark = if f.staged { "S" } else { " " };
@@ -224,10 +291,10 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         Commands::Stage { all, path } => {
             if all {
                 git::stage_all(repo)?;
-                println!("Staged all changes.");
+                println!("{}", i18n.t(locale, "cli.stagedAll"));
             } else if let Some(p) = path {
                 git::stage_file(repo, &p)?;
-                println!("Staged {p}");
+                println!("{}", i18n.t_with(locale, "cli.stagedPath", &[("path", &p)]));
             } else {
                 return Err("Provide a file path or --all".into());
             }
@@ -235,10 +302,10 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         Commands::Unstage { all, path } => {
             if all {
                 git::unstage_all(repo)?;
-                println!("Unstaged all changes.");
+                println!("{}", i18n.t(locale, "cli.unstagedAll"));
             } else if let Some(p) = path {
                 git::unstage_file(repo, &p)?;
-                println!("Unstaged {p}");
+                println!("{}", i18n.t_with(locale, "cli.unstagedPath", &[("path", &p)]));
             } else {
                 return Err("Provide a file path or --all".into());
             }
@@ -249,7 +316,7 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         }
         Commands::Undo => {
             git::undo_last_commit(repo)?;
-            println!("Last commit undone (soft reset).");
+            println!("{}", i18n.t(locale, "cli.undoSuccess"));
         }
         Commands::Diff { path, staged } => {
             let diff = git::get_file_diff(repo, &path, staged, false)?;
@@ -270,15 +337,15 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
             }
             BranchAction::Switch { name } => {
                 git::switch_branch(repo, &name, None)?;
-                println!("Switched to {name}");
+                println!("{}", i18n.t_with(locale, "cli.switchedBranch", &[("name", &name)]));
             }
             BranchAction::Create { name } => {
                 git::create_branch(repo, &name)?;
-                println!("Created branch {name}");
+                println!("{}", i18n.t_with(locale, "cli.createdBranch", &[("name", &name)]));
             }
             BranchAction::Delete { name, force } => {
                 git::delete_branch(repo, &name, force)?;
-                println!("Deleted branch {name}");
+                println!("{}", i18n.t_with(locale, "cli.deletedBranch", &[("name", &name)]));
             }
         },
         Commands::Fetch { remote } => {
@@ -302,7 +369,7 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
                 _ => None,
             };
             let out = git::clone_repository(&url, &dest, creds.as_ref().map(|(u, t)| (u.as_str(), t.as_str())))?;
-            println!("Cloned to {out}");
+            println!("{}", i18n.t_with(locale, "cli.clonedTo", &[("path", &out)]));
         }
         Commands::Stash { action } => match action.unwrap_or(StashAction::List) {
             StashAction::List => {
@@ -312,18 +379,18 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
             }
             StashAction::Push { message } => {
                 git::stash_save(repo, message.as_deref())?;
-                println!("Stash created.");
+                println!("{}", i18n.t(locale, "cli.stashCreated"));
             }
             StashAction::Pop => {
                 git::stash_pop(repo)?;
-                println!("Popped latest stash.");
+                println!("{}", i18n.t(locale, "cli.stashPopped"));
             }
         },
         Commands::Account { action } => match action.unwrap_or(AccountAction::List) {
             AccountAction::List => {
                 let ov = accounts.list_overview(Some(repo));
                 if ov.accounts.is_empty() {
-                    println!("No accounts configured.");
+                    println!("{}", i18n.t(locale, "cli.noAccounts"));
                 } else {
                     for a in ov.accounts {
                         println!("{} ({}) - {}", a.login, a.host, a.id);
@@ -363,6 +430,28 @@ pub fn run_command(cmd: Commands, repo: &str, data_dir: &PathBuf) -> Result<(), 
         Commands::Diag => {
             let report = diagnostics::generate_report(Some(repo));
             println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        }
+        Commands::Worktree { action } => {
+            let _ = action;
+            let list = git::list_worktrees(repo)?;
+            for wt in list {
+                println!("{} [{}]", wt.path, wt.branch.unwrap_or_else(|| "detached".to_string()));
+            }
+        }
+        Commands::Submodule { action } => {
+            let _ = action;
+            let list = git::list_submodules(repo)?;
+            for sm in list {
+                println!("{} ({})", sm.path, sm.sha);
+            }
+        }
+        Commands::Lfs => {
+            let status = git::get_lfs_status(repo);
+            println!("installed={} tracked={:?}", status.installed, status.tracked_patterns);
+        }
+        Commands::Signing => {
+            let cfg = git::get_signing_config(repo);
+            println!("gpg_sign={} format={:?} key={:?}", cfg.gpg_sign, cfg.format, cfg.signing_key);
         }
     }
     Ok(())
@@ -407,5 +496,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(new.join("accounts.json")).unwrap(), "new");
         migrate_legacy_data_dir(&new, &new);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_locale_respects_cli_and_prefs_precedence() {
+        let dir = fixture("locale");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("prefs.json"), r#"{"locale":"id"}"#).unwrap();
+
+        assert_eq!(resolve_locale(Some("en"), &dir), Locale::En);
+        assert_eq!(resolve_locale(Some("id"), &dir), Locale::Id);
+        // When no CLI flag and no FORGE_LANG, reads prefs.json
+        if std::env::var("FORGE_LANG").is_err() {
+            assert_eq!(resolve_locale(None, &dir), Locale::Id);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

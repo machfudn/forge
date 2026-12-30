@@ -24,13 +24,11 @@ dist-ssr
 *.sw?
 
 # Rust target
-src-tauri/target/
 **/target/
 target-verify/
 
 # Tests, QA reports, and artifacts
 tests/
-src-tauri/tests/
 _project/
 coverage/
 *.lcov
@@ -57,4 +55,3 @@ docs/
 *.key
 *.pem
 !packaging/keys/forge-desktop-release-public.asc
-.tauri/
