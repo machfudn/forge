@@ -632,18 +632,12 @@ pub fn detect_system_shells() -> Vec<ShellProfile> {
             }
         }
 
-        let default_path = env_shell
+        let default_idx = env_shell
             .as_deref()
-            .filter(|s| profiles.iter().any(|p| p.path == *s))
-            .or_else(|| profiles.first().map(|p| p.path.as_str()));
-        if let Some(dp) = default_path {
-            let mut marked = false;
-            for p in &mut profiles {
-                if !marked && p.path == dp {
-                    p.is_default = true;
-                    marked = true;
-                }
-            }
+            .and_then(|s| profiles.iter().position(|p| p.path == s))
+            .or_else(|| (!profiles.is_empty()).then_some(0));
+        if let Some(idx) = default_idx {
+            profiles[idx].is_default = true;
         }
     }
 

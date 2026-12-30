@@ -1747,12 +1747,16 @@ mod tests {
             crate::utils::set_text_edit(&mut rt.state.commit_summary_edit, "");
         }
 
-        // Terminal input edit + quick input check
-        rt.click("term-cmd-input");
+        // Terminal search input editable (integrated terminal uses real PTY instead of legacy cmd input)
+        rt.update(|s, _| {
+            s.terminal_search_open = true;
+        });
+        rt.frame(1.0 / 60.0);
+        rt.click("term-search-input");
         rt.frame(1.0 / 60.0);
         rt.paste("git status");
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.terminal_input_edit.text, "git status");
+        assert_eq!(rt.state.terminal_search_edit.text, "git status");
 
         // Branch modal search input editable
         rt.update(|s, _| {
@@ -3076,7 +3080,7 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
 
-        assert!(rt.find("term-quick-chip-0").is_some());
+        assert!(rt.find("terminal-drawer").is_some());
         rt.click("diff-line-cb-1");
         rt.frame(1.0 / 60.0);
         assert!(rt.find("diff-line-stage-bar").is_some());
@@ -3242,7 +3246,6 @@ mod tests {
             s.terminal_tabs[0].lines.push("line to clear".into());
             s.terminal_lines.push("line to clear".into());
         });
-        rt.click("term-cmd-input");
         rt.frame(1.0 / 60.0);
         rt.key(KeyEvent {
             key: Key::Command('l'),

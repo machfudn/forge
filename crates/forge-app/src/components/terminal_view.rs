@@ -464,6 +464,20 @@ pub fn terminal_pane_view(
         })
         .on_key(move |s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx| {
             // Focus guard: let global app chords bubble out.
+            if e.key == Key::Function(11) && !e.mods.ctrl && !e.mods.cmd && !e.mods.alt {
+                return false;
+            }
+            if e.key == Key::Escape
+                && !e.mods.ctrl
+                && !e.mods.cmd
+                && !e.mods.alt
+                && (s.terminal_search_open
+                    || s.terminal_maximized
+                    || s.command_palette_open
+                    || s.active_modal.is_some())
+            {
+                return false;
+            }
             if (e.mods.ctrl || e.mods.cmd) && !e.mods.alt {
                 if let Key::Text(txt) = &e.key {
                     let lower = txt.to_ascii_lowercase();
