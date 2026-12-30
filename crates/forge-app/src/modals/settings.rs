@@ -392,7 +392,26 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     t.border_muted,
                     t,
                 ));
+                if ed.is_cli {
+                    badge_row = badge_row.child(badge_pill(
+                        s.i18n.t(s.locale, "wsModal.settings.editorCliBadge"),
+                        t.bg_panel,
+                        t.text_accent,
+                        t.border_muted,
+                        t,
+                    ));
+                }
                 ed_status = ed_status.child(badge_row);
+                if ed.is_cli {
+                    ed_status = ed_status.child(
+                        text(s.i18n.t(s.locale, "wsModal.settings.editorCliNote"))
+                            .font(type_::LABEL)
+                            .color(c(t.text_muted))
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap(),
+                    );
+                }
                 if let Some(p) = &ed.path {
                     ed_status = ed_status.child(
                         text(s.i18n.t_with(
@@ -415,16 +434,33 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     );
                 }
             } else {
-                ed_status = ed_status
-                    .child(text(s.i18n.t(s.locale, "wsModal.settings.editorStatusCustom")).font(type_::LABEL).color(c(t.text_accent)))
-                    .child(
-                        text(s.i18n.t(s.locale, "wsModal.settings.editorCustomDesc"))
-                            .font(type_::LABEL)
-                            .color(c(t.text_muted))
-                            .w_full()
-                            .min_w(0.0)
-                            .wrap(),
-                    );
+                let custom_is_cli = forge_core::system::is_cli_editor_target(&ed_cur);
+                let mut custom_badges = row().gap(6.0).items_center().child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.editorStatusCustom"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_accent)),
+                );
+                if custom_is_cli {
+                    custom_badges = custom_badges.child(badge_pill(
+                        s.i18n.t(s.locale, "wsModal.settings.editorCliBadge"),
+                        t.bg_panel,
+                        t.text_accent,
+                        t.border_muted,
+                        t,
+                    ));
+                }
+                ed_status = ed_status.child(custom_badges).child(
+                    text(if custom_is_cli {
+                        s.i18n.t(s.locale, "wsModal.settings.editorCliNote")
+                    } else {
+                        s.i18n.t(s.locale, "wsModal.settings.editorCustomDesc")
+                    })
+                    .font(type_::LABEL)
+                    .color(c(t.text_muted))
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+                );
             }
 
             panel = panel

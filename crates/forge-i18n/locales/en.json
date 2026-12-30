@@ -1104,6 +1104,8 @@
       "editorStatusNotInstalled": "Not installed",
       "editorSupportsFolder": "Supports Project Folders",
       "editorFileOnly": "Single Files Only",
+      "editorCliBadge": "Terminal / CLI",
+      "editorCliNote": "Opens in your operating system's default terminal.",
       "editorDetectedPath": "Detected at: {path}",
       "editorNotInstalledHint": "This editor was not detected on your system. Make sure it is installed or use Custom path.",
       "editorSystemNoteFolder": "Note: If using OS Default, ensure the default application supports opening project folders.",

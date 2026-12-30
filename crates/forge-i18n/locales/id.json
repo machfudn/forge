@@ -1104,6 +1104,8 @@
       "editorStatusNotInstalled": "Belum terpasang",
       "editorSupportsFolder": "Mendukung Folder Proyek",
       "editorFileOnly": "Hanya File Satuan",
+      "editorCliBadge": "Terminal / CLI",
+      "editorCliNote": "Dibuka di terminal bawaan sistem operasi.",
       "editorDetectedPath": "Terdeteksi di: {path}",
       "editorNotInstalledHint": "Editor ini belum terdeteksi di sistem Anda. Pastikan sudah terpasang atau gunakan opsi Kustom.",
       "editorSystemNoteFolder": "Catatan: Jika memilih Bawaan OS, pastikan aplikasi default mendukung pembukaan folder proyek.",
