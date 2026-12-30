@@ -11,6 +11,14 @@ pub enum GitErrorKind {
     NetworkError,
     DirtyWorkingTree,
     HashAlgorithmMismatch,
+    RemoteNotFound,
+    BranchNotFound,
+    LockFileExists,
+    NothingToCommit,
+    DetachedHead,
+    NoUpstream,
+    EmptyCommitMessage,
+    AlreadyUpToDate,
     Unknown,
 }
 
@@ -51,6 +59,29 @@ pub fn parse_git_error(raw: &str) -> GitErrorKind {
         || lower.contains("incompatible object format")
     {
         GitErrorKind::HashAlgorithmMismatch
+    } else if lower.contains("does not appear to be a git repository")
+        || lower.contains("no such remote")
+    {
+        GitErrorKind::RemoteNotFound
+    } else if lower.contains("pathspec")
+        || lower.contains("not a valid ref")
+        || lower.contains("did not match any file")
+    {
+        GitErrorKind::BranchNotFound
+    } else if lower.contains("index.lock")
+        || (lower.contains("unable to create") && lower.contains(".lock"))
+    {
+        GitErrorKind::LockFileExists
+    } else if lower.contains("nothing to commit") || lower.contains("working tree clean") {
+        GitErrorKind::NothingToCommit
+    } else if lower.contains("detached head") {
+        GitErrorKind::DetachedHead
+    } else if lower.contains("no upstream branch") || lower.contains("has no upstream") {
+        GitErrorKind::NoUpstream
+    } else if lower.contains("empty commit message") {
+        GitErrorKind::EmptyCommitMessage
+    } else if lower.contains("already up to date") || lower.contains("already up-to-date") {
+        GitErrorKind::AlreadyUpToDate
     } else {
         GitErrorKind::Unknown
     }
@@ -113,6 +144,54 @@ pub fn localize_git_error(raw: &str, locale: Locale) -> ParsedGitError {
         (GitErrorKind::HashAlgorithmMismatch, Locale::Id) => {
             "Remote tidak mendukung algoritma hash repositori ini (SHA-256). Sebagian besar remote (misalnya GitHub) hanya mendukung SHA-1."
         }
+        (GitErrorKind::RemoteNotFound, Locale::En) => {
+            "Remote repository not found. Check the remote name or URL."
+        }
+        (GitErrorKind::RemoteNotFound, Locale::Id) => {
+            "Repositori remote tidak ditemukan. Periksa nama atau URL remote."
+        }
+        (GitErrorKind::BranchNotFound, Locale::En) => {
+            "Branch, tag, or path reference could not be found."
+        }
+        (GitErrorKind::BranchNotFound, Locale::Id) => {
+            "Referensi branch, tag, atau path tidak ditemukan."
+        }
+        (GitErrorKind::LockFileExists, Locale::En) => {
+            "Git lock file exists (e.g. .git/index.lock). Wait for another Git process or clear the lock in Maintenance."
+        }
+        (GitErrorKind::LockFileExists, Locale::Id) => {
+            "File lock Git masih ada (misalnya .git/index.lock). Tunggu proses Git lain atau bersihkan lock di menu Pemeliharaan."
+        }
+        (GitErrorKind::NothingToCommit, Locale::En) => {
+            "Nothing to commit, working tree clean."
+        }
+        (GitErrorKind::NothingToCommit, Locale::Id) => {
+            "Tidak ada perubahan untuk di-commit, working tree bersih."
+        }
+        (GitErrorKind::DetachedHead, Locale::En) => {
+            "HEAD is detached. Switch to or create a branch before continuing."
+        }
+        (GitErrorKind::DetachedHead, Locale::Id) => {
+            "HEAD sedang terlepas (detached). Pindah atau buat branch terlebih dahulu sebelum melanjutkan."
+        }
+        (GitErrorKind::NoUpstream, Locale::En) => {
+            "Current branch has no upstream tracking branch configured."
+        }
+        (GitErrorKind::NoUpstream, Locale::Id) => {
+            "Branch saat ini belum memiliki upstream tracking branch."
+        }
+        (GitErrorKind::EmptyCommitMessage, Locale::En) => {
+            "Commit aborted: commit message cannot be empty."
+        }
+        (GitErrorKind::EmptyCommitMessage, Locale::Id) => {
+            "Commit dibatalkan: pesan commit tidak boleh kosong."
+        }
+        (GitErrorKind::AlreadyUpToDate, Locale::En) => {
+            "Already up to date."
+        }
+        (GitErrorKind::AlreadyUpToDate, Locale::Id) => {
+            "Sudah mutakhir (up to date)."
+        }
         (GitErrorKind::Unknown, _) => raw,
     };
 
@@ -139,5 +218,38 @@ mod tests {
         );
         assert_eq!(hash_err.kind, GitErrorKind::HashAlgorithmMismatch);
         assert!(hash_err.localized.contains("SHA-256"));
+
+        assert_eq!(
+            localize_git_error("fatal: 'origin' does not appear to be a git repository", Locale::Id).kind,
+            GitErrorKind::RemoteNotFound
+        );
+        assert_eq!(
+            localize_git_error("fatal: Unable to create '.git/index.lock': File exists.", Locale::Id).kind,
+            GitErrorKind::LockFileExists
+        );
+        assert_eq!(
+            localize_git_error("nothing to commit, working tree clean", Locale::Id).kind,
+            GitErrorKind::NothingToCommit
+        );
+        assert_eq!(
+            localize_git_error("fatal: The current branch feat has no upstream branch.", Locale::Id).kind,
+            GitErrorKind::NoUpstream
+        );
+        assert_eq!(
+            localize_git_error("Already up to date.", Locale::Id).kind,
+            GitErrorKind::AlreadyUpToDate
+        );
+        assert_eq!(
+            localize_git_error("error: pathspec 'foo' did not match any file(s) known to git", Locale::En).kind,
+            GitErrorKind::BranchNotFound
+        );
+        assert_eq!(
+            localize_git_error("You are in 'detached HEAD' state.", Locale::En).kind,
+            GitErrorKind::DetachedHead
+        );
+        assert_eq!(
+            localize_git_error("Aborting commit due to empty commit message.", Locale::En).kind,
+            GitErrorKind::EmptyCommitMessage
+        );
     }
 }

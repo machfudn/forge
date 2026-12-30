@@ -143,4 +143,65 @@ mod tests {
         assert!(i18n.has_key(Locale::Id, "history.colAuthor"));
         assert!(!i18n.has_key(Locale::En, "nonexistent.key"));
     }
+
+    fn extract_placeholders(s: &str) -> Vec<String> {
+        let mut vars = Vec::new();
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'{' {
+                if let Some(end) = s[i + 1..].find('}') {
+                    let name = &s[i + 1..i + 1 + end];
+                    if !name.is_empty()
+                        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    {
+                        vars.push(name.to_string());
+                        i += end + 2;
+                        continue;
+                    }
+                }
+            }
+            i += 1;
+        }
+        vars.sort();
+        vars.dedup();
+        vars
+    }
+
+    #[test]
+    fn en_and_id_placeholders_match() {
+        let i18n = I18n::new();
+        let mut mismatches = Vec::new();
+        for (k, en_val) in &i18n.en {
+            if let Some(id_val) = i18n.id.get(k) {
+                let pe = extract_placeholders(en_val);
+                let pi = extract_placeholders(id_val);
+                if pe != pi {
+                    mismatches.push(format!("{k}: en={pe:?} id={pi:?}"));
+                }
+            }
+        }
+        assert!(
+            mismatches.is_empty(),
+            "Placeholder mismatches between en.json and id.json:\n{}",
+            mismatches.join("\n")
+        );
+    }
+
+    #[test]
+    fn no_double_braces_in_locales() {
+        let i18n = I18n::new();
+        let mut bad = Vec::new();
+        for (k, v) in &i18n.en {
+            if v.contains("{{") || v.contains("}}") {
+                bad.push(format!("en:{k}"));
+            }
+        }
+        for (k, v) in &i18n.id {
+            if v.contains("{{") || v.contains("}}") {
+                bad.push(format!("id:{k}"));
+            }
+        }
+        assert!(bad.is_empty(), "Double braces found in locales: {bad:?}");
+    }
 }
