@@ -68,7 +68,7 @@ pub fn ai_assistant_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .radius(t.radius_sm)
                 .fill(c(t.accent_soft))
                 .border(1.0, c(t.accent))
-                .child(text("Generating AI response...").font(type_::BODY).color(c(t.text_accent))),
+                .child(text(s.i18n.t(s.locale, "uiText.generatingAi")).font(type_::BODY).color(c(t.text_accent))),
         );
     } else if !s.ai_response.is_empty() {
         body = body.child(
@@ -108,7 +108,7 @@ pub fn ai_assistant_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         560.0,
         body,
         s.modal_error.as_deref(),
-        Some(if s.ai_loading { "Sending..." } else { s.i18n.t(s.locale, "ai.sendBtn") }),
+        Some(if s.ai_loading { s.i18n.t(s.locale, "uiText.sending") } else { s.i18n.t(s.locale, "ai.sendBtn") }),
         Some(Box::new(|s: &mut ForgeAppState| {
             if s.ai_loading {
                 return;

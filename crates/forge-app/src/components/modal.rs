@@ -32,7 +32,14 @@ pub fn modal_frame(
             .gap(10.0)
             .child(text(title_str).font(type_::TITLE).color(c(t.text)).truncate())
             .child(
-                icon_btn("modal-close-btn", Icon::Close, "Close modal", false, false, t).on_press(
+                icon_btn(
+                    "modal-close-btn",
+                    Icon::Close,
+                    "Close",
+                    false,
+                    false,
+                    t,
+                ).on_press(
                     |s: &mut ForgeAppState| {
                         s.active_modal = None;
                         s.modal_error = None;

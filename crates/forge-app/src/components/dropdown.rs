@@ -980,19 +980,19 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     s.persist_prefs();
                 }))
                 .child(popover_divider(t))
-                .child(text("Column Order").font(type_::LABEL).color(c(t.text_muted)))
+                .child(text(s.i18n.t(s.locale, "uiText.columnOrder")).font(type_::LABEL).color(c(t.text_muted)))
                 .child(order_rows)
                 .child(popover_divider(t))
                 .child(text(s.i18n.t(s.locale, "history.rowDensity")).font(type_::LABEL).color(c(t.text_muted)))
-                .child(radio_row("hc-dens-comf", "Comfortable", s.row_density == RowDensity::Comfortable, t, |s| {
+                .child(radio_row("hc-dens-comf", s.i18n.t(s.locale, "uiText.densityComfortableShort"), s.row_density == RowDensity::Comfortable, t, |s| {
                     s.row_density = RowDensity::Comfortable;
                     s.persist_prefs();
                 }))
-                .child(radio_row("hc-dens-comp", "Compact", s.row_density == RowDensity::Compact, t, |s| {
+                .child(radio_row("hc-dens-comp", s.i18n.t(s.locale, "uiText.densityCompactShort"), s.row_density == RowDensity::Compact, t, |s| {
                     s.row_density = RowDensity::Compact;
                     s.persist_prefs();
                 }))
-                .child(radio_row("hc-dens-dens", "Dense", s.row_density == RowDensity::Dense, t, |s| {
+                .child(radio_row("hc-dens-dens", s.i18n.t(s.locale, "uiText.densityDenseShort"), s.row_density == RowDensity::Dense, t, |s| {
                     s.row_density = RowDensity::Dense;
                     s.persist_prefs();
                 }))
@@ -1247,13 +1247,14 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 let pid = p.id.clone();
                 let mut label = p.label.clone();
                 if p.is_custom {
-                    label.push_str(" (custom)");
+                    label.push_str(s.i18n.t(s.locale, "uiText.customSuffix"));
                 }
                 let is_def = p.is_default;
+                let default_lbl = s.i18n.t(s.locale, "uiText.defaultBadge");
                 list = list.child(popover_check_item(
                     format!("term-launch-{}", p.id),
                     &label,
-                    is_def.then_some("default"),
+                    is_def.then_some(default_lbl),
                     is_def,
                     t,
                     move |s| {
@@ -1266,7 +1267,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .child(el().w_full().h(1.0).my(3.0).fill(c(t.border_muted)))
                 .child(popover_item(
                     "term-configure-profiles",
-                    "Configure Profiles...",
+                    s.i18n.t(s.locale, "uiText.configureProfiles"),
                     None,
                     false,
                     false,
@@ -1303,7 +1304,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .w_full()
                 .child(popover_item(
                     "term-ctx-copy",
-                    "Copy",
+                    s.i18n.t(s.locale, "uiText.copy"),
                     Some("Ctrl+Shift+C"),
                     false,
                     false,
@@ -1311,27 +1312,29 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                     move |s| {
                         if let Some(sel) = s.terminal_manager.selected_text(&pid_copy) {
                             let _ = sel;
-                            s.set_status("Use Ctrl+C or Ctrl+Shift+C to copy selection", false);
+                            let msg = s.i18n.t(s.locale, "statusMsg.terminalCopyHint").to_string();
+                            s.set_status(msg, false);
                         }
                         s.open_dropdown = None;
                     },
                 ))
                 .child(popover_item(
                     "term-ctx-paste",
-                    "Paste",
+                    s.i18n.t(s.locale, "uiText.paste"),
                     Some("Ctrl+V"),
                     false,
                     false,
                     t,
                     move |s| {
                         let _ = &pid_paste;
-                        s.set_status("Use Ctrl+V to paste into terminal", false);
+                        let msg = s.i18n.t(s.locale, "statusMsg.terminalPasteHint").to_string();
+                        s.set_status(msg, false);
                         s.open_dropdown = None;
                     },
                 ))
                 .child(popover_item(
                     "term-ctx-select-all",
-                    "Select All",
+                    s.i18n.t(s.locale, "uiText.selectAll"),
                     None,
                     false,
                     false,
@@ -1345,7 +1348,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .child(el().w_full().h(1.0).my(2.0).fill(c(t.border_muted)))
                 .child(popover_item(
                     "term-ctx-split-h",
-                    "Split Right",
+                    s.i18n.t(s.locale, "uiText.splitRight"),
                     Some("Ctrl+Shift+5"),
                     false,
                     false,
@@ -1357,7 +1360,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 ))
                 .child(popover_item(
                     "term-ctx-split-v",
-                    "Split Down",
+                    s.i18n.t(s.locale, "uiText.splitDown"),
                     None,
                     false,
                     false,
@@ -1370,7 +1373,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .child(el().w_full().h(1.0).my(2.0).fill(c(t.border_muted)))
                 .child(popover_item(
                     "term-ctx-clear",
-                    "Clear Terminal",
+                    s.i18n.t(s.locale, "uiText.clearTerminal"),
                     Some("Ctrl+K"),
                     false,
                     false,
@@ -1383,7 +1386,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 ))
                 .child(popover_item(
                     "term-ctx-kill",
-                    "Kill Pane",
+                    s.i18n.t(s.locale, "uiText.killPane"),
                     None,
                     false,
                     false,
@@ -1410,7 +1413,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .w_full()
                 .child(popover_item(
                     "term-tab-ctx-rename",
-                    "Rename Tab",
+                    s.i18n.t(s.locale, "uiText.renameTab"),
                     None,
                     false,
                     false,
@@ -1426,7 +1429,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 ))
                 .child(popover_item(
                     "term-tab-ctx-dup",
-                    "New Tab with Same Shell",
+                    s.i18n.t(s.locale, "uiText.newTabSameShell"),
                     None,
                     false,
                     false,
@@ -1439,7 +1442,7 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 ))
                 .child(popover_item(
                     "term-tab-ctx-close",
-                    "Close Tab",
+                    s.i18n.t(s.locale, "uiText.closeTab"),
                     None,
                     false,
                     s.terminal_tabs.len() <= 1,

@@ -94,7 +94,8 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                 match res {
                                     Ok(()) => {
                                         s.refresh_repo();
-                                        s.set_status("Aborted operation", false);
+                                        let msg = s.i18n.t(s.locale, "statusMsg.abortedOperation").to_string();
+                                        s.set_status(msg, false);
                                     }
                                     Err(e) => s.set_status(e, true),
                                 }
@@ -171,7 +172,7 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     icon_btn(
                         "swap-panels-btn",
                         Icon::Swap,
-                        "Swap file & diff panel position",
+                        s.i18n.t(s.locale, "uiText.swapPanelPosition"),
                         s.panel_order_reversed,
                         false,
                         t,
@@ -266,9 +267,11 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                 if s.prefs.confirm_discard {
                     s.selected_files_checked = staged_paths.iter().cloned().collect();
                     s.confirm_title = s.i18n.t(s.locale, "app.status.discardFileTitle").into();
-                    s.confirm_message = format!(
-                        "Discard changes in {} staged file(s)?",
-                        staged_paths.len()
+                    let count_s = staged_paths.len().to_string();
+                    s.confirm_message = s.i18n.t_with(
+                        s.locale,
+                        "uiText.confirmDiscardStaged",
+                        &[("count", &count_s)],
                     );
                     s.confirm_action = ConfirmAction::DiscardSelected;
                     s.active_modal = Some(ModalKind::Confirm);
@@ -285,7 +288,9 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     if let Some(e) = last_err {
                         s.set_status(e, true);
                     } else {
-                        s.set_status(format!("Discarded {count} selected file(s)"), false);
+                        let count_s = count.to_string();
+                        let msg = s.i18n.t_with(s.locale, "statusMsg.discardedSelected", &[("count", &count_s)]);
+                        s.set_status(msg, false);
                     }
                 }
             }),
@@ -403,7 +408,8 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                 match forge_core::git::discard_changes(&s.repo_path, &path_for_discard) {
                                     Ok(_) => {
                                         s.refresh_repo();
-                                        s.set_status(format!("Discarded {path_for_discard}"), false);
+                                        let msg = s.i18n.t_with(s.locale, "statusMsg.discardedFile", &[("path", &path_for_discard)]);
+                                        s.set_status(msg, false);
                                     }
                                     Err(e) => s.set_status(e, true),
                                 }
@@ -623,7 +629,7 @@ pub fn changes_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                         "ai-commit-btn",
                         Icon::Sparkles,
                         if s.ai_loading {
-                            "AI Generating..."
+                            s.i18n.t(s.locale, "uiText.aiGeneratingShort")
                         } else {
                             s.i18n.t(s.locale, "ai.generateCommitBtn")
                         },

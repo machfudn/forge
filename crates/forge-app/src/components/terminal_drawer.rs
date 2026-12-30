@@ -393,7 +393,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                 .center()
                 .hover_fill(c(t.bg_hover))
                 .cursor(Cursor::Pointer)
-                .help("New terminal (default shell)")
+                .help(s.i18n.t(s.locale, "uiText.newTerminalTooltip"))
                 .on_press(|s: &mut ForgeAppState| s.add_terminal_tab())
                 .child(icon(Icon::Plus, 12.0, t.text)),
         )
@@ -405,7 +405,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                 .center()
                 .hover_fill(c(t.bg_hover))
                 .cursor(Cursor::Pointer)
-                .help("Launch profile...")
+                .help(s.i18n.t(s.locale, "uiText.launchProfileTooltip"))
                 .on_layout(|s: &mut ForgeAppState, rect: [f32; 4]| {
                     s.dropdown_anchors.insert(
                         DropdownId::TerminalLaunch,
@@ -431,7 +431,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
             icon_btn(
                 "term-split-h",
                 Icon::SplitRight,
-                "Split terminal right (Ctrl+Shift+5)",
+                s.i18n.t(s.locale, "uiText.splitRightShortcut"),
                 false,
                 false,
                 t,
@@ -447,7 +447,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
             icon_btn(
                 "term-split-v",
                 Icon::SplitDown,
-                "Split terminal down",
+                s.i18n.t(s.locale, "uiText.splitDownTooltip"),
                 false,
                 false,
                 t,
@@ -463,7 +463,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
             icon_btn(
                 "term-search-toggle",
                 Icon::Search,
-                "Find in terminal (Ctrl+F)",
+                s.i18n.t(s.locale, "uiText.findInTerminalShortcut"),
                 s.terminal_search_open,
                 false,
                 t,
@@ -491,7 +491,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                 .radius(t.radius_sm)
                 .hover_fill(c(t.bg_hover))
                 .cursor(Cursor::Pointer)
-                .help("Terminal actions...")
+                .help(s.i18n.t(s.locale, "uiText.terminalActionsTooltip"))
                 .on_layout(|s: &mut ForgeAppState, rect: [f32; 4]| {
                     s.dropdown_anchors.insert(
                         DropdownId::TerminalPaneContext,
@@ -529,9 +529,9 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                     Icon::ChevronUp
                 },
                 if s.terminal_maximized {
-                    "Restore terminal height (F11)"
+                    s.i18n.t(s.locale, "uiText.restoreTerminalHeight")
                 } else {
-                    "Maximize terminal height (F11)"
+                    s.i18n.t(s.locale, "uiText.maximizeTerminalHeight")
                 },
                 s.terminal_maximized,
                 false,
@@ -543,7 +543,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
             icon_btn(
                 "close-terminal-drawer",
                 Icon::Close,
-                "Close terminal (Ctrl+`)",
+                s.i18n.t(s.locale, "uiText.closeTerminalShortcut"),
                 false,
                 false,
                 t,
@@ -617,7 +617,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                         forge_text_input(
                             &s.terminal_search_edit,
                             "term-search-input",
-                            "Find in terminal...",
+                            s.i18n.t(s.locale, "uiText.findInTerminalPlaceholder"),
                             12.0,
                             t,
                         )
@@ -658,7 +658,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                             },
                         )
                         .cursor(Cursor::Pointer)
-                        .help("Case sensitive")
+                        .help(s.i18n.t(s.locale, "uiText.caseSensitive"))
                         .on_press(|s: &mut ForgeAppState| {
                             s.terminal_search_case_sensitive = !s.terminal_search_case_sensitive;
                             s.update_terminal_search();
@@ -669,7 +669,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                     icon_btn(
                         "term-search-prev",
                         Icon::ChevronUp,
-                        "Previous match",
+                        s.i18n.t(s.locale, "uiText.prevMatch"),
                         false,
                         s.terminal_search_match_count == 0,
                         t,
@@ -680,7 +680,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                     icon_btn(
                         "term-search-next",
                         Icon::ChevronDown,
-                        "Next match",
+                        s.i18n.t(s.locale, "uiText.nextMatch"),
                         false,
                         s.terminal_search_match_count == 0,
                         t,
@@ -691,7 +691,7 @@ pub fn terminal_drawer(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) 
                     icon_btn(
                         "term-search-close",
                         Icon::Close,
-                        "Close search (Esc)",
+                        s.i18n.t(s.locale, "uiText.closeSearch"),
                         false,
                         false,
                         t,

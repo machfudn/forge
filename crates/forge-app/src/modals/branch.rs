@@ -1106,9 +1106,13 @@ pub fn branch_modal(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                         Ok(_) => {
                             s.current_branch = target_branch.clone();
                             s.refresh_repo();
-                            s.set_status(format!("Switched to branch {target_branch}"), false);
+                            let msg = s.i18n.t_with(s.locale, "statusMsg.switchedBranch", &[("branch", &target_branch)]);
+                            s.set_status(msg, false);
                         }
-                        Err(err) => s.set_status(format!("Switch branch failed: {err}"), true),
+                        Err(err) => {
+                            let msg = s.i18n.t_with(s.locale, "statusMsg.switchBranchFailed", &[("error", &err)]);
+                            s.set_status(msg, true);
+                        }
                     }
                 } else {
                     s.switch_branch(&target_branch);

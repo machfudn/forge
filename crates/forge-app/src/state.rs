@@ -177,6 +177,14 @@ impl RowDensity {
         }
     }
 
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Comfortable => "uiText.densityComfortable",
+            Self::Compact => "uiText.densityCompact",
+            Self::Dense => "uiText.densityDense",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Comfortable => "Comfortable (34px)",
@@ -1713,6 +1721,11 @@ impl ForgeAppState {
         self.toast_action_kind = None;
     }
 
+    pub fn set_passive_status(&mut self, msg: impl Into<String>) {
+        self.status_message = msg.into();
+        self.status_is_error = false;
+    }
+
     pub fn set_status(&mut self, msg: impl Into<String>, is_error: bool) {
         let msg = msg.into();
         if is_error {
@@ -1725,6 +1738,8 @@ impl ForgeAppState {
         self.status_message = msg.clone();
         self.status_is_error = is_error;
         let is_passive = msg.trim().is_empty()
+            || msg == self.i18n.t(self.locale, "statusMsg.ready")
+            || msg == self.i18n.t(self.locale, "statusMsg.readyNoRepo")
             || msg == "Ready"
             || msg == "Ready (no repository opened)";
         if !is_passive {
@@ -2062,7 +2077,8 @@ impl ForgeAppState {
             self.need_unpushed_tags_check = true;
             self.refresh_repo();
             self.refresh_recent_repo_summaries_async();
-            self.set_status(format!("Opened {}", self.repo_name), false);
+            let msg = self.i18n.t_with(self.locale, "statusMsg.openedRepo", &[("repo", &self.repo_name)]);
+            self.set_status(msg, false);
         } else {
             self.repo_status = None;
             self.repo_hooks = None;
@@ -2087,8 +2103,8 @@ impl ForgeAppState {
             self.selected_commit_sha = None;
             self.commit_detail = None;
             self.commit_files.clear();
-            self.status_message = "Ready (no repository opened)".into();
-            self.status_is_error = false;
+            let msg = self.i18n.t(self.locale, "statusMsg.readyNoRepo").to_string();
+            self.set_passive_status(msg);
         }
     }
 
@@ -2165,7 +2181,8 @@ impl ForgeAppState {
                 self.diff_insertions = 0;
                 self.diff_deletions = 0;
                 self.diff_revision = self.diff_revision.wrapping_add(1);
-                self.set_status(format!("Diff error: {e}"), true);
+                let msg = self.i18n.t_with(self.locale, "statusMsg.diffError", &[("error", &e)]);
+                self.set_status(msg, true);
             }
         }
     }
@@ -2271,7 +2288,8 @@ impl ForgeAppState {
             Err(e) => {
                 self.commit_files.clear();
                 self.commit_detail = None;
-                self.set_status(format!("Commit detail error: {e}"), true);
+                let msg = self.i18n.t_with(self.locale, "statusMsg.commitDetailError", &[("error", &e)]);
+                self.set_status(msg, true);
             }
         }
     }
@@ -2361,7 +2379,8 @@ impl ForgeAppState {
             Ok(_) => {
                 self.current_branch = branch.to_string();
                 self.refresh_repo();
-                self.set_status(format!("Switched to branch {branch}"), false);
+                let msg = self.i18n.t_with(self.locale, "statusMsg.switchedBranch", &[("branch", branch)]);
+                self.set_status(msg, false);
             }
             Err(e) => {
                 let lower = e.to_lowercase();
@@ -2373,7 +2392,8 @@ impl ForgeAppState {
                 {
                     self.open_branch_switch_carry(branch, Some(e));
                 } else {
-                    self.set_status(format!("Switch branch failed: {e}"), true);
+                    let msg = self.i18n.t_with(self.locale, "statusMsg.switchBranchFailed", &[("error", &e)]);
+                    self.set_status(msg, true);
                 }
             }
         }
@@ -2508,7 +2528,8 @@ impl ForgeAppState {
 
     pub fn stage_selected_hunk(&mut self) {
         let (Some(file), Some(h_idx)) = (self.selected_file.clone(), self.selected_hunk) else {
-            self.set_status("Select a hunk header first", false);
+            let msg = self.i18n.t(self.locale, "statusMsg.selectHunkFirst").to_string();
+            self.set_status(msg, false);
             return;
         };
         let Some((header, lines)) = self.extract_hunk_at(h_idx) else {
@@ -2519,15 +2540,21 @@ impl ForgeAppState {
             Ok(()) => {
                 self.refresh_repo();
                 self.load_file_diff(&file);
-                self.set_status(format!("Staged hunk #{h_idx}"), false);
+                let idx_s = h_idx.to_string();
+                let msg = self.i18n.t_with(self.locale, "statusMsg.stagedHunk", &[("index", &idx_s)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Stage hunk failed: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.stageHunkFailed", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
     pub fn unstage_selected_hunk(&mut self) {
         let (Some(file), Some(h_idx)) = (self.selected_file.clone(), self.selected_hunk) else {
-            self.set_status("Select a hunk header first", false);
+            let msg = self.i18n.t(self.locale, "statusMsg.selectHunkFirst").to_string();
+            self.set_status(msg, false);
             return;
         };
         let Some((header, lines)) = self.extract_hunk_at(h_idx) else {
@@ -2538,15 +2565,21 @@ impl ForgeAppState {
             Ok(()) => {
                 self.refresh_repo();
                 self.load_file_diff(&file);
-                self.set_status(format!("Unstaged hunk #{h_idx}"), false);
+                let idx_s = h_idx.to_string();
+                let msg = self.i18n.t_with(self.locale, "statusMsg.unstagedHunk", &[("index", &idx_s)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Unstage hunk failed: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.unstageHunkFailed", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
     pub fn discard_selected_hunk(&mut self) {
         let (Some(file), Some(h_idx)) = (self.selected_file.clone(), self.selected_hunk) else {
-            self.set_status("Select a hunk header first", false);
+            let msg = self.i18n.t(self.locale, "statusMsg.selectHunkFirst").to_string();
+            self.set_status(msg, false);
             return;
         };
         let Some((header, lines)) = self.extract_hunk_at(h_idx) else {
@@ -2557,9 +2590,14 @@ impl ForgeAppState {
             Ok(()) => {
                 self.refresh_repo();
                 self.load_file_diff(&file);
-                self.set_status(format!("Discarded hunk #{h_idx}"), false);
+                let idx_s = h_idx.to_string();
+                let msg = self.i18n.t_with(self.locale, "statusMsg.discardedHunk", &[("index", &idx_s)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Discard hunk failed: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.discardHunkFailed", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
@@ -2592,12 +2630,15 @@ impl ForgeAppState {
             Ok(()) => {
                 self.refresh_repo();
                 self.load_file_diff(&file);
-                self.set_status(
-                    format!("{} line #{line_idx}", if is_staged { "Unstaged" } else { "Staged" }),
-                    false,
-                );
+                let idx_s = line_idx.to_string();
+                let key = if is_staged { "statusMsg.unstagedLine" } else { "statusMsg.stagedLine" };
+                let msg = self.i18n.t_with(self.locale, key, &[("index", &idx_s)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Line patch failed: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.linePatchFailed", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
@@ -2706,16 +2747,14 @@ impl ForgeAppState {
         match res {
             Ok(()) => {
                 self.refresh_repo();
-                self.set_status(
-                    if is_staged {
-                        format!("Unstaged {path}")
-                    } else {
-                        format!("Staged {path}")
-                    },
-                    false,
-                );
+                let key = if is_staged { "statusMsg.unstagedFile" } else { "statusMsg.stagedFile" };
+                let msg = self.i18n.t_with(self.locale, key, &[("path", path)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Stage error: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.stageError", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
@@ -2723,9 +2762,13 @@ impl ForgeAppState {
         match forge_core::git::stage_all(&self.repo_path) {
             Ok(()) => {
                 self.refresh_repo();
-                self.set_status("Staged all changes", false);
+                let msg = self.i18n.t(self.locale, "statusMsg.stagedAll").to_string();
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Stage all error: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.stageAllError", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
@@ -2733,16 +2776,21 @@ impl ForgeAppState {
         match forge_core::git::unstage_all(&self.repo_path) {
             Ok(()) => {
                 self.refresh_repo();
-                self.set_status("Unstaged all changes", false);
+                let msg = self.i18n.t(self.locale, "statusMsg.unstagedAll").to_string();
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Unstage all error: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.unstageAllError", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
     pub fn commit_staged(&mut self) {
         let staged_count = self.files.iter().filter(|f| f.staged).count();
         if staged_count == 0 && !self.amend_mode {
-            self.set_status("No staged files to commit", true);
+            let msg = self.i18n.t(self.locale, "statusMsg.noStagedFiles").to_string();
+            self.set_status(msg, true);
             return;
         }
         let summary_raw = self.commit_summary_edit.text.trim().to_string();
@@ -2796,9 +2844,14 @@ impl ForgeAppState {
                 self.draft_before_amend = None;
                 self.amend_mode = false;
                 self.refresh_repo();
-                self.set_status(format!("Committed {staged_count} file(s)"), false);
+                let count_s = staged_count.to_string();
+                let msg = self.i18n.t_with(self.locale, "statusMsg.committedFiles", &[("count", &count_s)]);
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("Commit error: {e}"), true),
+            Err(e) => {
+                let msg = self.i18n.t_with(self.locale, "statusMsg.commitError", &[("error", &e)]);
+                self.set_status(msg, true);
+            }
         }
     }
 
@@ -3160,7 +3213,8 @@ impl ForgeAppState {
         let label = self.terminal_custom_label_edit.text.trim().to_string();
         let path = self.terminal_custom_path_edit.text.trim().to_string();
         if label.is_empty() || path.is_empty() {
-            self.set_status("Profile label and executable path are required", true);
+            let msg = self.i18n.t(self.locale, "statusMsg.profileFieldsRequired").to_string();
+            self.set_status(msg, true);
             return;
         }
         let args: Vec<String> = self
@@ -3191,7 +3245,8 @@ impl ForgeAppState {
         set_text_edit(&mut self.terminal_custom_args_edit, "");
         self.refresh_shell_profiles();
         self.persist_prefs();
-        self.set_status("Added custom shell profile", false);
+        let msg = self.i18n.t(self.locale, "statusMsg.addedCustomShellProfile").to_string();
+        self.set_status(msg, false);
     }
 
     pub fn remove_custom_shell_profile(&mut self, id: &str) {
@@ -3358,7 +3413,8 @@ impl ForgeAppState {
         if let Some(pane_id) = self.active_terminal_pane_id() {
             let payload = format!("{cmd}\r");
             if let Err(e) = self.terminal_manager.write_bytes(&pane_id, payload.as_bytes()) {
-                self.set_status(format!("Terminal write failed: {e}"), true);
+                let msg = self.i18n.t_with(self.locale, "statusMsg.terminalWriteFailed", &[("error", &e)]);
+                self.set_status(msg, true);
             }
         }
         self.terminal_revision = self.terminal_revision.wrapping_add(1);
@@ -3574,7 +3630,9 @@ impl ForgeAppState {
                             self.terminal_lines = tab.lines.clone();
                         }
                     }
-                    self.set_status(format!("Terminal exited with {exit_code}"), exit_code != 0);
+                    let code_s = exit_code.to_string();
+                    let msg = self.i18n.t_with(self.locale, "statusMsg.terminalExited", &[("code", &code_s)]);
+                    self.set_status(msg, exit_code != 0);
                     if is_git_cmd {
                         need_refresh_repo = true;
                     }
@@ -3748,7 +3806,8 @@ impl ForgeAppState {
                             Err(e) => {
                                 self.commit_files.clear();
                                 self.commit_detail = None;
-                                self.set_status(format!("Commit detail error: {e}"), true);
+                                let msg = self.i18n.t_with(self.locale, "statusMsg.commitDetailError", &[("error", &e)]);
+                self.set_status(msg, true);
                             }
                         }
                     }
@@ -4798,14 +4857,14 @@ impl ForgeAppState {
             .find(|r| r.name == "origin")
             .or_else(|| self.remote_infos.first())
         else {
-            self.modal_error = Some("No GitHub remote found".into());
+            self.modal_error = Some(self.i18n.t(self.locale, "statusMsg.noGithubRemote").to_string());
             return;
         };
         let hosts = self.account_manager.registered_hosts();
         let Some(parsed) =
             forge_core::git::github::parse_github_repo_with_hosts(&origin.url, &hosts)
         else {
-            self.modal_error = Some("Could not parse GitHub repository from remote URL".into());
+            self.modal_error = Some(self.i18n.t(self.locale, "statusMsg.parseGithubRemoteFailed").to_string());
             return;
         };
         let token = self
@@ -5523,7 +5582,8 @@ impl ForgeAppState {
         if self.error_logs.is_empty() {
             return out;
         }
-        out.push_str(&format!("Total Error Logs: {}\n", self.error_logs.len()));
+        let count_s = self.error_logs.len().to_string();
+        out.push_str(&format!("{}\n", self.i18n.t_with(self.locale, "statusMsg.totalErrorLogs", &[("count", &count_s)])));
         out.push_str("----------------------------------------\n");
         for (idx, entry) in self.error_logs.iter().enumerate() {
             out.push_str(&format!("[{}] {}\n", idx + 1, entry));

@@ -446,7 +446,8 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
         if has_repo {
             refresh_btn = refresh_btn.on_press(|s: &mut ForgeAppState| {
                 s.refresh_repo();
-                s.set_status("Refreshed repository", false);
+                let msg = s.i18n.t(s.locale, "statusMsg.refreshedRepo").to_string();
+                s.set_status(msg, false);
             });
         }
 
@@ -576,7 +577,7 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
     let mut tools_btn = icon_btn(
         "tools-menu-dd",
         Icon::DotsHorizontal,
-        "Tools menu",
+        s.i18n.t(s.locale, "uiText.toolsMenu"),
         s.open_dropdown == Some(DropdownId::ToolsMenu),
         false,
         t,
@@ -816,7 +817,12 @@ fn welcome_or_onboarding_view(s: &ForgeAppState, _win_w: f32, win_h: f32, t: For
                 row()
                     .gap(6.0)
                     .child(
-                        control_btn("onboard-fmt-sha1", "SHA-1 (Recommended)", s.init_object_format == "sha1", t)
+                        control_btn(
+                            "onboard-fmt-sha1",
+                            s.i18n.t(s.locale, "uiText.sha1Recommended"),
+                            s.init_object_format == "sha1",
+                            t,
+                        )
                             .on_press(|s: &mut ForgeAppState| s.init_object_format = "sha1".into()),
                     )
                     .child(
@@ -1165,7 +1171,8 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
     if e.key == Key::Function(5) && !e.mods.ctrl && !e.mods.cmd && !e.mods.alt && !e.mods.shift {
         if has_repo && no_modal {
             s.refresh_repo();
-            s.set_status("Refreshed repository", false);
+            let msg = s.i18n.t(s.locale, "statusMsg.refreshedRepo").to_string();
+            s.set_status(msg, false);
             return true;
         }
     }
@@ -3620,6 +3627,20 @@ mod tests {
         assert!(!rt.state.toast_visible);
         assert_eq!(rt.state.active_modal, Some(ModalKind::Settings));
         assert_eq!(rt.state.settings_tab, SettingsTab::Updates);
+    }
+
+    #[test]
+    fn toast_headers_and_passive_status_follow_locale() {
+        let mut s = sample_repo_state();
+        s.locale = Locale::Id;
+        assert_eq!(s.i18n.t(s.locale, "toast.headerError"), "Kesalahan");
+        assert_eq!(s.i18n.t(s.locale, "toast.headerNotice"), "Pemberitahuan");
+        assert_eq!(s.i18n.t(s.locale, "toast.headerUpdate"), "Pembaruan Tersedia");
+
+        s.toast_visible = false;
+        let ready = s.i18n.t(s.locale, "statusMsg.ready").to_string();
+        s.set_status(ready, false);
+        assert!(!s.toast_visible, "localized passive Ready must not show toast");
     }
 
     #[test]

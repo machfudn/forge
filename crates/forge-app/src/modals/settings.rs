@@ -844,7 +844,7 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 );
 
             if let Some(info) = &s.update_info {
-                let tier = if info.is_prerelease { "Beta" } else { "Stable" };
+                let tier = if info.is_prerelease { s.i18n.t(s.locale, "uiText.tierBeta") } else { s.i18n.t(s.locale, "uiText.tierStable") };
                 if info.has_update {
                     let mut upd_card = col()
                         .w_full()
@@ -1209,7 +1209,7 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                 forge_text_input(
                                     &s.terminal_font_family_edit,
                                     "term-font-family-input",
-                                    "Leave empty to auto-detect from system profile",
+                                    s.i18n.t(s.locale, "uiText.fontOverridePlaceholder"),
                                     12.0,
                                     t,
                                 )
@@ -1300,9 +1300,9 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .font(type_::LABEL)
                         .color(c(t.text_muted)),
                 )
-                .child(text("Shell Profiles").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.shellProfiles")).font(type_::TITLE).color(c(t.text)))
                 .child(profile_list)
-                .child(text("Add Custom Profile").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.addCustomProfile")).font(type_::TITLE).color(c(t.text)))
                 .child(
                     row()
                         .w_full()
@@ -1310,7 +1310,7 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .items_center()
                         .child(
                             input_box(
-                                forge_text_input(&s.terminal_custom_label_edit, "term-custom-label", "Label (e.g. Git Bash)", 12.0, t)
+                                forge_text_input(&s.terminal_custom_label_edit, "term-custom-label", s.i18n.t(s.locale, "uiText.profileLabelPlaceholder"), 12.0, t)
                                     .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_label_edit),
                                 false,
                                 t,
@@ -1319,7 +1319,7 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         )
                         .child(
                             input_box(
-                                forge_text_input(&s.terminal_custom_path_edit, "term-custom-path", "Executable path", 12.0, t)
+                                forge_text_input(&s.terminal_custom_path_edit, "term-custom-path", s.i18n.t(s.locale, "uiText.executablePathPlaceholder"), 12.0, t)
                                     .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_path_edit),
                                 false,
                                 t,
@@ -1328,7 +1328,7 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         )
                         .child(
                             input_box(
-                                forge_text_input(&s.terminal_custom_args_edit, "term-custom-args", "Args (optional)", 12.0, t)
+                                forge_text_input(&s.terminal_custom_args_edit, "term-custom-args", s.i18n.t(s.locale, "uiText.argsPlaceholder"), 12.0, t)
                                     .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_args_edit),
                                 false,
                                 t,
@@ -1340,13 +1340,13 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                 .on_press(|s: &mut ForgeAppState| s.add_custom_shell_profile()),
                         ),
                 )
-                .child(text("Cursor Style").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.cursorStyle")).font(type_::TITLE).color(c(t.text)))
                 .child(cursor_row)
-                .child(text("Font Family").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.fontFamily")).font(type_::TITLE).color(c(t.text)))
                 .child(font_family_row)
-                .child(text("Font Size").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.fontSize")).font(type_::TITLE).color(c(t.text)))
                 .child(font_size_row)
-                .child(text("Scrollback Lines").font(type_::TITLE).color(c(t.text)))
+                .child(text(s.i18n.t(s.locale, "uiText.scrollbackLines")).font(type_::TITLE).color(c(t.text)))
                 .child(scrollback_row);
         }
     }

@@ -60,7 +60,7 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         s.confirm_title.clone()
     };
     let msg = if s.confirm_message.is_empty() {
-        "Confirm this action?".to_string()
+        s.i18n.t(s.locale, "uiText.confirmDefault").to_string()
     } else {
         s.confirm_message.clone()
     };
@@ -88,9 +88,9 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     forge_core::git::delete_branch(&s.repo_path, &target, true)
                 }
                 ConfirmAction::DiscardFile => forge_core::git::discard_changes(&s.repo_path, &target)
-                    .map(|_| format!("Discarded {target}")),
+                    .map(|_| s.i18n.t_with(s.locale, "statusMsg.discardedFile", &[("path", &target)])),
                 ConfirmAction::DiscardAll => forge_core::git::discard_all_changes(&s.repo_path)
-                    .map(|_| "Discarded all".into()),
+                    .map(|_| s.i18n.t(s.locale, "statusMsg.discardedAll").to_string()),
                 ConfirmAction::DiscardSelected => {
                     let paths: Vec<String> = if s.selected_files_checked.is_empty() {
                         s.files.iter().filter(|f| f.staged).map(|f| f.path.clone()).collect()
@@ -109,7 +109,8 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     if let Some(e) = last_err {
                         Err(e)
                     } else {
-                        Ok(format!("Discarded {count} selected file(s)"))
+                        let count_s = count.to_string();
+                        Ok(s.i18n.t_with(s.locale, "statusMsg.discardedSelected", &[("count", &count_s)]))
                     }
                 }
                 ConfirmAction::UndoLastCommit => forge_core::git::undo_last_commit(&s.repo_path),
@@ -126,7 +127,7 @@ fn confirm_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 ConfirmAction::RevertCommit => {
                     forge_core::git::revert_commit(&s.repo_path, &target)
                 }
-                _ => Ok("Confirmed".into()),
+                _ => Ok(s.i18n.t(s.locale, "statusMsg.confirmed").to_string()),
             };
             match res {
                 Ok(m) => {

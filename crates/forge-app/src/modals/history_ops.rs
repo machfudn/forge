@@ -49,7 +49,7 @@ pub fn create_tag_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             let name = s.modal_input_1_edit.text.trim().to_string();
             let target = s.modal_input_2_edit.text.trim().to_string();
             if name.is_empty() {
-                s.modal_error = Some("Tag name is required".into());
+                s.modal_error = Some(s.i18n.t(s.locale, "uiText.tagNameRequired").to_string());
                 return;
             }
             let tgt = if target.is_empty() { None } else { Some(target.as_str()) };
@@ -109,7 +109,7 @@ pub fn rename_tag_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         Some(Box::new(move |s: &mut ForgeAppState| {
             let new_name = s.modal_input_1_edit.text.trim().to_string();
             if new_name.is_empty() {
-                s.modal_error = Some("Tag name is required".into());
+                s.modal_error = Some(s.i18n.t(s.locale, "uiText.tagNameRequired").to_string());
                 return;
             }
             match forge_core::git::rename_tag(&s.repo_path, &old_tag, &new_name) {
@@ -138,7 +138,10 @@ pub fn squash_commits_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         .w_full()
         .gap(10.0)
         .child(
-            text(format!("Squashing the latest {} commits into one commit.", s.squash_count))
+            {
+    let count_s = s.squash_count.to_string();
+    text(s.i18n.t_with(s.locale, "uiText.squashingLatest", &[("count", &count_s)]))
+}
                 .font(type_::BODY)
                 .color(c(t.text_muted)),
         )
@@ -324,7 +327,7 @@ pub fn interactive_rebase_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                     }),
                             )
                             .child(
-                                icon_btn(format!("rb-up-{i}"), Icon::ChevronUp, "Move up", false, false, t)
+                                icon_btn(format!("rb-up-{i}"), Icon::ChevronUp, s.i18n.t(s.locale, "uiText.moveUp"), false, false, t)
                                     .on_press(move |s: &mut ForgeAppState| {
                                         if let Some(p) = &mut s.rebase_plan {
                                             p.move_up(i);
@@ -332,7 +335,7 @@ pub fn interactive_rebase_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                     }),
                             )
                             .child(
-                                icon_btn(format!("rb-dn-{i}"), Icon::ChevronDown, "Move down", false, false, t)
+                                icon_btn(format!("rb-dn-{i}"), Icon::ChevronDown, s.i18n.t(s.locale, "uiText.moveDown"), false, false, t)
                                     .on_press(move |s: &mut ForgeAppState| {
                                         if let Some(p) = &mut s.rebase_plan {
                                             p.move_down(i);

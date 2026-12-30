@@ -33,9 +33,12 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
     };
 
     let tag_label = if let Some(tag) = &s.history_selected_tag {
-        format!("TAG: {tag}")
+        s.i18n.t_with(s.locale, "uiText.tagFilterActive", &[("tag", tag)])
     } else {
-        format!("TAG ({})", s.tags.len())
+        {
+    let cnt_s = s.tags.len().to_string();
+    s.i18n.t_with(s.locale, "uiText.tagFilterCount", &[("count", &cnt_s)])
+}
     };
 
     let search_query = s.history_search_edit.text.trim().to_ascii_lowercase();
@@ -982,7 +985,8 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     )
                     .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
                         tx.copy(fp_cp.clone());
-                        s.set_status(format!("Copied path: {fp_cp}"), false);
+                        let msg = s.i18n.t_with(s.locale, "statusMsg.copiedPath", &[("path", &fp_cp)]);
+                        s.set_status(msg, false);
                     }),
                 )
                 .child(open_btn);
@@ -1298,7 +1302,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     secondary_btn("commit-action-revert", s.i18n.t(s.locale, "history.revertBtn"), t)
                         .on_press(move |s: &mut ForgeAppState| {
                             s.confirm_title = s.i18n.t(s.locale, "history.revertBtn").into();
-                            s.confirm_message = format!("Revert commit {short_rv}?");
+                            s.confirm_message = s.i18n.t_with(s.locale, "uiText.confirmRevertCommit", &[("sha", &short_rv)]);
                             s.confirm_target = sha_rv.clone();
                             s.confirm_action = ConfirmAction::RevertCommit;
                             s.active_modal = Some(ModalKind::Confirm);
@@ -1550,10 +1554,11 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                             .gap(6.0)
                             .items_center()
                             .child(
-                                icon_btn("commit-copy-sha-btn", Icon::Copy, "Copy commit SHA", false, false, t)
+                                icon_btn("commit-copy-sha-btn", Icon::Copy, s.i18n.t(s.locale, "uiText.copyCommitSha"), false, false, t)
                                     .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
                                         tx.copy(sha_copy.clone());
-                                        s.set_status(format!("Copied SHA: {sha_copy}"), false);
+                                        let msg = s.i18n.t_with(s.locale, "statusMsg.copiedSha", &[("sha", &sha_copy)]);
+                                        s.set_status(msg, false);
                                     }),
                             )
                             .child(
@@ -1574,7 +1579,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                 }),
                             )
                             .child(
-                                icon_btn("close-commit-detail-btn", Icon::Close, "Close commit detail", false, false, t)
+                                icon_btn("close-commit-detail-btn", Icon::Close, s.i18n.t(s.locale, "uiText.closeCommitDetail"), false, false, t)
                                     .on_press(|s: &mut ForgeAppState| {
                                         s.selected_commit_sha = None;
                                         s.commit_detail = None;

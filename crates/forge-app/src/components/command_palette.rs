@@ -659,7 +659,8 @@ fn run_palette_entry(s: &mut ForgeAppState, action: PaletteAction) {
             "view_history" => s.active_view = ActiveView::History,
             "refresh" => {
                 s.refresh_repo();
-                s.set_status("Refreshed repository", false);
+                let msg = s.i18n.t(s.locale, "statusMsg.refreshedRepo").to_string();
+                s.set_status(msg, false);
             }
             "fetch" => s.fetch_origin(),
             "pull" => s.pull_origin(),

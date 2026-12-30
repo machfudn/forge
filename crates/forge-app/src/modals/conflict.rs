@@ -158,7 +158,7 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             ),
                     )
                     .child(
-                        control_btn("conflict-manual-toggle", "Manual Edit", s.conflict_manual_mode, t)
+                        control_btn("conflict-manual-toggle", s.i18n.t(s.locale, "uiText.manualEdit"), s.conflict_manual_mode, t)
                             .on_press(|s: &mut ForgeAppState| {
                                 if let Some(d) = &s.conflict_data {
                                     set_text_edit(&mut s.conflict_manual_edit, &d.working_content);
@@ -218,12 +218,13 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .radius(t.radius_sm)
                         .fill(c(t.surface_elevated))
                         .border(1.0, c(t.border))
-                        .child(
+                        .child({
+                            let idx_s = (idx + 1).to_string();
                             row()
                                 .w_full()
                                 .justify_between()
                                 .items_center()
-                                .child(text(format!("Conflict Block #{}", idx + 1)).font(type_::LABEL).color(c(t.text_accent)))
+                                .child(text(s.i18n.t_with(s.locale, "uiText.conflictBlock", &[("index", &idx_s)])).font(type_::LABEL).color(c(t.text_accent)))
                                 .child(
                                     row()
                                         .gap(4.0)
@@ -245,8 +246,8 @@ pub fn conflict_editor_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                                     s.conflict_choices.insert(idx, "both".into());
                                                 }),
                                         ),
-                                ),
-                        )
+                                )
+                        })
                         .child(row().w_full().gap(6.0).child(ours_col).child(theirs_col)),
                 );
             }
@@ -443,7 +444,7 @@ pub fn compare_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         forge_text_input(
                             &s.compare_filter_edit,
                             "cmp-file-filter-input",
-                            "Filter compared files / commits...",
+                            s.i18n.t(s.locale, "uiText.filterComparePlaceholder"),
                             12.0,
                             t,
                         )
@@ -680,7 +681,10 @@ pub fn bisect_wizard_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .font(type_::TITLE)
                         .color(c(t.text_accent)),
                     )
-                    .child(text(format!("~{est} steps remaining")).font(type_::LABEL).color(c(t.text_muted))),
+                    .child({
+    let est_s = est.to_string();
+    text(s.i18n.t_with(s.locale, "uiText.stepsRemaining", &[("count", &est_s)]))
+}.font(type_::LABEL).color(c(t.text_muted))),
             )
             .child(
                 row()

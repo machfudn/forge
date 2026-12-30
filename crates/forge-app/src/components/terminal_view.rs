@@ -498,7 +498,8 @@ pub fn terminal_pane_view(
                         if let Some(sel) = s.terminal_manager.selected_text(&pid_key) {
                             tx.copy(sel);
                             s.terminal_manager.clear_selection(&pid_key);
-                            s.set_status("Copied terminal selection", false);
+                            let msg = s.i18n.t(s.locale, "statusMsg.copiedTerminalSelection").to_string();
+                            s.set_status(msg, false);
                             s.terminal_revision = s.terminal_revision.wrapping_add(1);
                             return true;
                         }
@@ -567,11 +568,12 @@ pub fn terminal_pane_view(
                             cwd_opt.clone(),
                         );
                     })
-                    .child(
-                        text(format!("Process exited ({code}) — click to restart"))
+                    .child({
+                        let code_s = code.to_string();
+                        text(s.i18n.t_with(s.locale, "uiText.processExitedRestart", &[("code", &code_s)]))
                             .font(TextStyle::new(11.5, 500.0))
-                            .color(c(if code == 0 { t.text_muted } else { t.deleted })),
-                    ),
+                            .color(c(if code == 0 { t.text_muted } else { t.deleted }))
+                    }),
             );
         }
     }
@@ -754,7 +756,7 @@ pub fn terminal_pane_view(
                         .radius(t.radius_sm)
                         .hover_fill(c(t.bg_hover))
                         .cursor(Cursor::Pointer)
-                        .help("Split right")
+                        .help(s.i18n.t(s.locale, "uiText.splitRight"))
                         .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
                             s.focus_terminal_pane(&pid_split_r);
                             s.split_active_terminal_pane(SplitDirection::Horizontal);
@@ -772,7 +774,7 @@ pub fn terminal_pane_view(
                         .radius(t.radius_sm)
                         .hover_fill(c(t.bg_hover))
                         .cursor(Cursor::Pointer)
-                        .help("Split down")
+                        .help(s.i18n.t(s.locale, "uiText.splitDown"))
                         .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
                             s.focus_terminal_pane(&pid_split_d);
                             s.split_active_terminal_pane(SplitDirection::Vertical);
@@ -790,7 +792,7 @@ pub fn terminal_pane_view(
                         .radius(t.radius_sm)
                         .hover_fill(c(t.danger_bg))
                         .cursor(Cursor::Pointer)
-                        .help("Close pane")
+                        .help(s.i18n.t(s.locale, "uiText.closePane"))
                         .on_press(move |s: &mut ForgeAppState| {
                             s.close_terminal_pane(&pid_close);
                         })

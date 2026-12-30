@@ -388,7 +388,8 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str, tx: &mut rune:
                 match forge_core::git::discard_changes(&s.repo_path, &path) {
                     Ok(_) => {
                         s.refresh_repo();
-                        s.set_status(format!("Discarded {path}"), false);
+                        let msg = s.i18n.t_with(s.locale, "statusMsg.discardedFile", &[("path", &path)]);
+                        s.set_status(msg, false);
                     }
                     Err(e) => s.set_status(e, true),
                 }
@@ -421,11 +422,14 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str, tx: &mut rune:
         (ContextTarget::File(path), "file_copy_path") => {
             let full = std::path::Path::new(&s.repo_path).join(&path);
             tx.copy(full.to_string_lossy().to_string());
-            s.set_status(format!("Copied: {}", full.display()), false);
+            let full_str = full.display().to_string();
+            let msg = s.i18n.t_with(s.locale, "statusMsg.copiedValue", &[("value", &full_str)]);
+            s.set_status(msg, false);
         }
         (ContextTarget::File(path), "file_copy_rel_path") => {
             tx.copy(path.clone());
-            s.set_status(format!("Copied: {path}"), false);
+            let msg = s.i18n.t_with(s.locale, "statusMsg.copiedValue", &[("value", &path)]);
+            s.set_status(msg, false);
         }
         (ContextTarget::File(path), "file_reveal") => {
             let full = std::path::Path::new(&s.repo_path).join(&path);

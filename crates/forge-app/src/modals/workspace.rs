@@ -297,7 +297,7 @@ pub fn open_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                 forge_text_input(
                                     &s.repo_alias_edit,
                                     "repo-alias-input",
-                                    "Custom repository alias...",
+                                    s.i18n.t(s.locale, "uiText.aliasPlaceholder"),
                                     12.0,
                                     t,
                                 )
@@ -329,7 +329,7 @@ pub fn open_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 el().w_full()
                     .padding(16.0)
                     .center()
-                    .child(text("No matching recent repositories").font(type_::BODY).color(c(t.text_muted))),
+                    .child(text(s.i18n.t(s.locale, "uiText.noMatchingRecentRepos")).font(type_::BODY).color(c(t.text_muted))),
             );
         }
     }
@@ -437,7 +437,7 @@ pub fn open_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         Some(Box::new(|s: &mut ForgeAppState| {
             let p = s.modal_input_1_edit.text.trim().to_string();
             if p.is_empty() {
-                s.modal_error = Some("Repository path is required".into());
+                s.modal_error = Some(s.i18n.t(s.locale, "uiText.repoPathRequired").to_string());
                 return;
             }
             if forge_core::git::inspect(&p).is_ok() {
@@ -447,7 +447,7 @@ pub fn open_repo_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 s.pending_init_repo = Some(p);
                 s.active_modal = None;
             } else {
-                s.modal_error = Some("Directory not found or not a Git repository".into());
+                s.modal_error = Some(s.i18n.t(s.locale, "uiText.invalidGitRepoDir").to_string());
             }
         })),
         Some(s.i18n.t(s.locale, "common.close")),
@@ -2178,7 +2178,7 @@ pub fn diagnostics_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                     .child(text(diag.sanitized_config.join("\n")).font(type_::LABEL).color(c(t.text_secondary))),
             );
     } else {
-        body = body.child(text("Loading diagnostics...").font(type_::BODY).color(c(t.text_muted)));
+        body = body.child(text(s.i18n.t(s.locale, "uiText.loadingDiagnostics")).font(type_::BODY).color(c(t.text_muted)));
     }
 
     modal_frame(
@@ -2296,7 +2296,7 @@ pub fn workspace_tools_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 .on_press(|s: &mut ForgeAppState| s.open_tools_modal(ToolsModalTab::Worktrees)),
         )
         .child(
-            control_btn_icon("tools-tab-maint", Icon::Sliders, "Maintenance", s.tools_tab == ToolsModalTab::Maintenance, t)
+            control_btn_icon("tools-tab-maint", Icon::Sliders, s.i18n.t(s.locale, "uiText.maintenance"), s.tools_tab == ToolsModalTab::Maintenance, t)
                 .on_press(|s: &mut ForgeAppState| s.tools_tab = ToolsModalTab::Maintenance),
         );
 
@@ -2309,7 +2309,7 @@ pub fn workspace_tools_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             .gap(4.0)
             .child(icon(Icon::Search, 12.0, t.text_muted))
             .child(
-                forge_text_input(&s.tools_search_edit, "tools-search-input", "Filter entries...", 12.0, t)
+                forge_text_input(&s.tools_search_edit, "tools-search-input", s.i18n.t(s.locale, "uiText.filterEntriesPlaceholder"), 12.0, t)
                     .on_edit(|s: &mut ForgeAppState| &mut s.tools_search_edit)
                     .grow(1.0),
             ),
@@ -2447,7 +2447,7 @@ pub fn workspace_tools_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                         .flex_wrap()
                         .gap(8.0)
                         .child(
-                            secondary_btn("maint-clear-lock", "Clear .git/index.lock", t)
+                            secondary_btn("maint-clear-lock", s.i18n.t(s.locale, "uiText.clearIndexLock"), t)
                                 .on_press(|s: &mut ForgeAppState| {
                                     match forge_core::git::clear_index_lock(&s.repo_path) {
                                         Ok(_) => {
@@ -2578,7 +2578,7 @@ pub fn worktree_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
             let p = s.modal_input_1_edit.text.trim().to_string();
             let b = s.modal_input_2_edit.text.trim().to_string();
             if p.is_empty() || b.is_empty() {
-                s.modal_error = Some("Worktree path and branch name are required".into());
+                s.modal_error = Some(s.i18n.t(s.locale, "uiText.worktreeFieldsRequired").to_string());
                 return;
             }
             match forge_core::git::add_worktree(&s.repo_path, &p, &b, true) {
@@ -2843,7 +2843,7 @@ pub fn secret_protection_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
         420.0,
         body,
         s.modal_error.as_deref(),
-        Some("Unstage All & Review"),
+        Some(s.i18n.t(s.locale, "uiText.unstageAllAndReview")),
         Some(Box::new(|s: &mut ForgeAppState| {
             s.unstage_all();
             s.active_modal = None;

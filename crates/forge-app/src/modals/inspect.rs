@@ -233,7 +233,9 @@ pub fn pull_requests_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                                 Ok(_) => {
                                                     s.active_modal = None;
                                                     s.refresh_repo();
-                                                    s.set_status(format!("Checked out PR #{pr_num}"), false);
+                                                    let num_s = pr_num.to_string();
+                                                    let msg = s.i18n.t_with(s.locale, "statusMsg.checkedOutPr", &[("number", &num_s)]);
+                                                    s.set_status(msg, false);
                                                 }
                                                 Err(e) => s.modal_error = Some(e),
                                             }
@@ -272,7 +274,7 @@ pub fn pull_requests_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             .items_center()
                             .child(text(format!("PR #{sel_pr} Review Comments ({})", s.pr_comments.len())).font(type_::LABEL).color(c(t.text_accent)))
                             .child(
-                                secondary_btn("pr-detail-close", "Hide", t).on_press(|s: &mut ForgeAppState| {
+                                secondary_btn("pr-detail-close", s.i18n.t(s.locale, "uiText.hide"), t).on_press(|s: &mut ForgeAppState| {
                                     s.selected_pr_number = None;
                                     s.pr_comments.clear();
                                 }),
@@ -302,7 +304,7 @@ pub fn pull_requests_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                                 forge_multiline_input(
                                     &s.pr_comment_edit,
                                     "pr-comment-input",
-                                    "Reply to PR review...",
+                                    s.i18n.t(s.locale, "uiText.replyPrPlaceholder"),
                                     12.0,
                                     44.0,
                                     t,

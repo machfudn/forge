@@ -27,11 +27,11 @@ pub fn toast_banner(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         c(t.surface_elevated)
     };
     let header_text = if is_error {
-        "Error"
+        s.i18n.t(s.locale, "toast.headerError")
     } else if s.toast_action_kind == Some(ToastAction::OpenUpdates) {
-        s.i18n.t(s.locale, "app.status.viewReleaseNotesBtn")
+        s.i18n.t(s.locale, "toast.headerUpdate")
     } else {
-        "Notice"
+        s.i18n.t(s.locale, "toast.headerNotice")
     };
     let body_text = if is_error {
         parsed.localized

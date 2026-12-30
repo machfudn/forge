@@ -208,7 +208,8 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 )
                 .on_press(move |s: &mut ForgeAppState, tx: &mut Tx| {
                     tx.copy(fp_copy.clone());
-                    s.set_status(format!("Copied path: {fp_copy}"), false);
+                    let msg = s.i18n.t_with(s.locale, "statusMsg.copiedPath", &[("path", &fp_copy)]);
+                    s.set_status(msg, false);
                 }),
             )
             .child(open_btn);
@@ -313,7 +314,7 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 icon_btn(
                     "diff-search-toggle",
                     Icon::Search,
-                    "Find in diff (Ctrl+F)",
+                    s.i18n.t(s.locale, "uiText.findInDiffShortcut"),
                     s.diff_search_open,
                     false,
                     t,
@@ -456,7 +457,7 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                 )
                 .child(text(format!("{cur_disp}/{total_matches}")).font(type_::LABEL).color(c(t.text_muted)))
                 .child(
-                    secondary_btn("diff-search-prev", "Prev", t).on_press(move |s: &mut ForgeAppState| {
+                    secondary_btn("diff-search-prev", s.i18n.t(s.locale, "uiText.prev"), t).on_press(move |s: &mut ForgeAppState| {
                         if total_matches > 0 {
                             s.diff_search_match_idx = if s.diff_search_match_idx == 0 {
                                 total_matches - 1
@@ -467,14 +468,14 @@ pub fn diff_view(s: &ForgeAppState, t: ForgeTokens) -> El {
                     }),
                 )
                 .child(
-                    secondary_btn("diff-search-next", "Next", t).on_press(move |s: &mut ForgeAppState| {
+                    secondary_btn("diff-search-next", s.i18n.t(s.locale, "uiText.next"), t).on_press(move |s: &mut ForgeAppState| {
                         if total_matches > 0 {
                             s.diff_search_match_idx = (s.diff_search_match_idx + 1) % total_matches;
                         }
                     }),
                 )
                 .child(
-                    icon_btn("diff-search-close", Icon::Close, "Close find", false, false, t).on_press(
+                    icon_btn("diff-search-close", Icon::Close, s.i18n.t(s.locale, "uiText.closeFind"), false, false, t).on_press(
                         |s: &mut ForgeAppState| {
                             s.diff_search_open = false;
                             set_text_edit(&mut s.diff_search_edit, "");
