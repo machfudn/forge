@@ -2319,7 +2319,7 @@ mod tests {
         let _guard = TempRepoGuard(dir.clone());
 
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = forge_core::system::command_no_window("git")
                 .args(args)
                 .current_dir(&dir)
                 .output()

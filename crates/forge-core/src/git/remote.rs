@@ -1317,7 +1317,7 @@ branch.feat.v1.remote origin
         std::fs::create_dir_all(&local).unwrap();
 
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::system::command_no_window("git")
                 .args(args)
                 .current_dir(cwd)
                 .output()
@@ -1349,7 +1349,7 @@ branch.feat.v1.remote origin
         let res2 = delete_remote_branch(local_str, Some("origin"), "origin/feat/test-delete", |_| None);
         assert!(res2.is_ok(), "delete_remote_branch second run (already deleted) should succeed: {:?}", res2);
 
-        let out = std::process::Command::new("git")
+        let out = crate::system::command_no_window("git")
             .args(&["ls-remote", "--heads", "origin", "feat/test-delete"])
             .current_dir(&local)
             .output()
@@ -1369,7 +1369,7 @@ branch.feat.v1.remote origin
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(&clone_a).unwrap();
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = std::process::Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(out.status.success(), "git {:?} in {:?} failed: {}", args, cwd, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&bare, &["init", "--bare", "-b", "main"]);

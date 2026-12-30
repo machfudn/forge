@@ -1,6 +1,6 @@
 use super::cli;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Stage or unstage specific line indices (0-based within a hunk's diff lines) using `git apply --cached`.
 pub fn apply_patch_to_index(repo: &str, patch: &str, reverse: bool) -> Result<(), String> {
@@ -10,7 +10,7 @@ pub fn apply_patch_to_index(repo: &str, patch: &str, reverse: bool) -> Result<()
     }
     args.push("-");
 
-    let mut child = Command::new("git")
+    let mut child = crate::system::command_no_window("git")
         .args(&args)
         .current_dir(repo)
         .stdin(Stdio::piped())
@@ -59,7 +59,7 @@ pub fn unstage_hunk_patch(repo: &str, patch: &str) -> Result<(), String> {
 /// Discard a working-tree hunk patch.
 pub fn discard_hunk_patch(repo: &str, patch: &str) -> Result<(), String> {
     let _ = cli::run(repo, &["status", "--porcelain"])?;
-    let mut child = Command::new("git")
+    let mut child = crate::system::command_no_window("git")
         .args(["apply", "--reverse", "--unidiff-zero", "-"])
         .current_dir(repo)
         .stdin(Stdio::piped())

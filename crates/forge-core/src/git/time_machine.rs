@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RebaseAction {
@@ -143,7 +142,7 @@ pub fn parse_reflog_output(output: &str) -> Vec<ReflogEntry> {
 }
 
 pub fn list_reflog(repo_path: &Path, limit: usize) -> Result<Vec<ReflogEntry>, String> {
-    let out = Command::new("git")
+    let out = crate::system::command_no_window("git")
         .current_dir(repo_path)
         .args([
             "reflog",

@@ -732,7 +732,6 @@ mod tests {
 
     #[test]
     fn list_branches_reports_push_status_per_branch() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -743,7 +742,7 @@ mod tests {
         std::fs::create_dir_all(&local).unwrap();
 
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(
                 out.status.success(),
                 "git {:?} failed: {}",
@@ -805,7 +804,7 @@ mod tests {
     }
 
     fn carry_git(local: &std::path::Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
+        let out = crate::system::command_no_window("git")
             .args(args)
             .current_dir(local)
             .output()

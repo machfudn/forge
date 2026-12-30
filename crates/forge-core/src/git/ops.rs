@@ -420,13 +420,12 @@ mod tests {
 
     #[test]
     fn test_reword_commit_preserves_all_subsequent_commits() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-reword-preserve-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init"]);
@@ -466,13 +465,12 @@ mod tests {
 
     #[test]
     fn test_reword_head_commit() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-reword-head-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init"]);
@@ -493,13 +491,12 @@ mod tests {
 
     #[test]
     fn test_interactive_rebase_rejects_incomplete_steps_without_touching_head() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-rebase-guard-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init"]);
@@ -528,13 +525,12 @@ mod tests {
 
     #[test]
     fn test_rebase_branch_rejects_missing_ref_and_dirty_tree() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-rebase-branch-guard-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init", "-b", "main"]);
@@ -559,13 +555,12 @@ mod tests {
 
     #[test]
     fn test_rebase_branch_replays_commits_onto_target() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-rebase-branch-replay-test-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&["init", "-b", "main"]);
@@ -597,7 +592,6 @@ mod tests {
 
     #[test]
     fn test_reset_to_commit_rejects_range_containing_pushed() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-reset-pushed-test-{nanos}"));
@@ -606,7 +600,7 @@ mod tests {
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(&local).unwrap();
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&bare, &["init", "--bare"]);
@@ -635,7 +629,6 @@ mod tests {
 
     #[test]
     fn test_reset_to_commit_allows_unpushed_range_to_pushed_base() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("forge-reset-unpushed-test-{nanos}"));
@@ -644,7 +637,7 @@ mod tests {
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(&local).unwrap();
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
         };
         run_git(&bare, &["init", "--bare"]);

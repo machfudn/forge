@@ -808,7 +808,6 @@ mod tests {
 
     #[test]
     fn get_history_includes_lightweight_and_annotated_tags() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let nanos = SystemTime::now()
@@ -819,7 +818,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
 
         let run_git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(&root).output().unwrap();
             assert!(
                 out.status.success(),
                 "git {:?} failed: {}",
@@ -854,7 +853,6 @@ mod tests {
 
     #[test]
     fn get_history_distinguishes_pushed_and_unpushed_commits() {
-        use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let nanos = SystemTime::now()
@@ -868,7 +866,7 @@ mod tests {
         std::fs::create_dir_all(&local).unwrap();
 
         let run_git = |cwd: &std::path::Path, args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(cwd).output().unwrap();
+            let out = crate::system::command_no_window("git").args(args).current_dir(cwd).output().unwrap();
             assert!(
                 out.status.success(),
                 "git {:?} failed: {}",

@@ -590,7 +590,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("forge-line-stage-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::system::command_no_window("git")
                 .args(args)
                 .current_dir(&root)
                 .output()
@@ -642,7 +642,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("forge-img-diff-{nanos}"));
         std::fs::create_dir_all(&root).unwrap();
         let run_git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::system::command_no_window("git")
                 .args(args)
                 .current_dir(&root)
                 .output()
