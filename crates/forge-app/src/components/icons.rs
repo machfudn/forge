@@ -50,6 +50,9 @@ pub enum Icon {
     Palette,
     GitCompare,
     History,
+    SplitRight,
+    SplitDown,
+    MoreVertical,
     GitHub,
     GitLab,
     Bitbucket,
@@ -922,6 +925,52 @@ pub fn icon(kind: Icon, size: f32, color_rgba: [f32; 4]) -> El {
                     LineCap::Round,
                     col,
                 );
+        }
+        Icon::SplitRight => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(2.2, 3.0))
+                        .line_to(p(13.8, 3.0))
+                        .line_to(p(13.8, 13.0))
+                        .line_to(p(2.2, 13.0))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new().move_to(p(8.0, 3.0)).line_to(p(8.0, 13.0)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::SplitDown => {
+            shape = shape
+                .stroke_path(
+                    &Path::new()
+                        .move_to(p(2.2, 3.0))
+                        .line_to(p(13.8, 3.0))
+                        .line_to(p(13.8, 13.0))
+                        .line_to(p(2.2, 13.0))
+                        .close(),
+                    sw,
+                    LineCap::Round,
+                    col,
+                )
+                .stroke_path(
+                    &Path::new().move_to(p(2.2, 8.0)).line_to(p(13.8, 8.0)),
+                    sw,
+                    LineCap::Round,
+                    col,
+                );
+        }
+        Icon::MoreVertical => {
+            shape = shape
+                .fill_path(&circle(8.0 * s, 3.5 * s, 1.15 * s), col)
+                .fill_path(&circle(8.0 * s, 8.0 * s, 1.15 * s), col)
+                .fill_path(&circle(8.0 * s, 12.5 * s, 1.15 * s), col);
         }
     }
 

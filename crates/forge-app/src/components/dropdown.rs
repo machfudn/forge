@@ -1240,32 +1240,224 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                 .child(list);
             (AnchorAlign::Left, 260.0, 240.0, wrap_menu_panel(id, menu, t))
         }
-        DropdownId::TerminalShell => {
+        DropdownId::TerminalShell | DropdownId::TerminalLaunch => {
             let mut list = col().gap(2.0).w_full();
-            for sh in ["powershell", "bash", "cmd", "zsh"] {
-                let sh_s = sh.to_string();
-                let active = s.terminal_shell == sh;
+            let profiles = s.terminal_cached_profiles.clone();
+            for p in &profiles {
+                let pid = p.id.clone();
+                let mut label = p.label.clone();
+                if p.is_custom {
+                    label.push_str(" (custom)");
+                }
+                let is_def = p.is_default;
                 list = list.child(popover_check_item(
-                    format!("term-sh-{sh}"),
-                    sh,
-                    None,
-                    active,
+                    format!("term-launch-{}", p.id),
+                    &label,
+                    is_def.then_some("default"),
+                    is_def,
                     t,
                     move |s| {
-                        s.terminal_shell = sh_s.clone();
+                        s.add_terminal_tab_with_profile(Some(&pid));
                         s.open_dropdown = None;
                     },
                 ));
             }
+            list = list
+                .child(el().w_full().h(1.0).my(3.0).fill(c(t.border_muted)))
+                .child(popover_item(
+                    "term-configure-profiles",
+                    "Configure Profiles...",
+                    None,
+                    false,
+                    false,
+                    t,
+                    |s| {
+                        s.open_dropdown = None;
+                        s.open_settings_modal(crate::state::SettingsTab::Terminal);
+                    },
+                ));
+            let est_h = (profiles.len() as f32 * 28.0 + 48.0).clamp(120.0, 340.0);
             let menu = col()
                 .key("terminal-shell-popover")
-                .w(180.0)
+                .w(240.0)
                 .padding(6.0)
                 .radius(t.radius_md)
                 .fill(c(t.surface_elevated))
                 .border(t.panel_border_width, c(t.border))
                 .child(list);
-            (AnchorAlign::Left, 180.0, 150.0, wrap_menu_panel(id, menu, t))
+            (AnchorAlign::Left, 240.0, est_h, wrap_menu_panel(id, menu, t))
+        }
+        DropdownId::TerminalPaneContext => {
+            let pane_id = s
+                .terminal_pane_ctx_pane_id
+                .clone()
+                .or_else(|| s.active_terminal_pane_id())
+                .unwrap_or_default();
+            let pid_copy = pane_id.clone();
+            let pid_paste = pane_id.clone();
+            let pid_sel = pane_id.clone();
+            let pid_clear = pane_id.clone();
+            let pid_kill = pane_id.clone();
+            let list = col()
+                .gap(2.0)
+                .w_full()
+                .child(popover_item(
+                    "term-ctx-copy",
+                    "Copy",
+                    Some("Ctrl+Shift+C"),
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        if let Some(sel) = s.terminal_manager.selected_text(&pid_copy) {
+                            let _ = sel;
+                            s.set_status("Use Ctrl+C or Ctrl+Shift+C to copy selection", false);
+                        }
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-ctx-paste",
+                    "Paste",
+                    Some("Ctrl+V"),
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        let _ = &pid_paste;
+                        s.set_status("Use Ctrl+V to paste into terminal", false);
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-ctx-select-all",
+                    "Select All",
+                    None,
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        s.terminal_manager.select_all(&pid_sel);
+                        s.terminal_revision = s.terminal_revision.wrapping_add(1);
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(el().w_full().h(1.0).my(2.0).fill(c(t.border_muted)))
+                .child(popover_item(
+                    "term-ctx-split-h",
+                    "Split Right",
+                    Some("Ctrl+Shift+5"),
+                    false,
+                    false,
+                    t,
+                    |s| {
+                        s.split_active_terminal_pane(crate::state::SplitDirection::Horizontal);
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-ctx-split-v",
+                    "Split Down",
+                    None,
+                    false,
+                    false,
+                    t,
+                    |s| {
+                        s.split_active_terminal_pane(crate::state::SplitDirection::Vertical);
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(el().w_full().h(1.0).my(2.0).fill(c(t.border_muted)))
+                .child(popover_item(
+                    "term-ctx-clear",
+                    "Clear Terminal",
+                    Some("Ctrl+K"),
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        s.terminal_manager.clear_screen(&pid_clear);
+                        s.terminal_revision = s.terminal_revision.wrapping_add(1);
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-ctx-kill",
+                    "Kill Pane",
+                    None,
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        s.close_terminal_pane(&pid_kill);
+                        s.open_dropdown = None;
+                    },
+                ));
+            let menu = col()
+                .key("terminal-pane-ctx-popover")
+                .w(210.0)
+                .padding(6.0)
+                .radius(t.radius_md)
+                .fill(c(t.surface_elevated))
+                .border(t.panel_border_width, c(t.border))
+                .child(list);
+            (AnchorAlign::Left, 210.0, 230.0, wrap_menu_panel(id, menu, t))
+        }
+        DropdownId::TerminalTabContext => {
+            let idx = s.terminal_tab_ctx_idx.unwrap_or(s.active_terminal_idx);
+            let list = col()
+                .gap(2.0)
+                .w_full()
+                .child(popover_item(
+                    "term-tab-ctx-rename",
+                    "Rename Tab",
+                    None,
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        if let Some(tab) = s.terminal_tabs.get(idx) {
+                            let cur = tab.display_title(&s.terminal_panes);
+                            crate::utils::set_text_edit(&mut s.terminal_rename_edit, &cur);
+                            s.terminal_renaming_tab = Some(idx);
+                        }
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-tab-ctx-dup",
+                    "New Tab with Same Shell",
+                    None,
+                    false,
+                    false,
+                    t,
+                    move |s| {
+                        let sh = s.terminal_tabs.get(idx).map(|t| t.shell_kind.clone());
+                        s.add_terminal_tab_with_profile(sh.as_deref());
+                        s.open_dropdown = None;
+                    },
+                ))
+                .child(popover_item(
+                    "term-tab-ctx-close",
+                    "Close Tab",
+                    None,
+                    false,
+                    s.terminal_tabs.len() <= 1,
+                    t,
+                    move |s| {
+                        s.close_terminal_tab(idx);
+                        s.open_dropdown = None;
+                    },
+                ));
+            let menu = col()
+                .key("terminal-tab-ctx-popover")
+                .w(200.0)
+                .padding(6.0)
+                .radius(t.radius_md)
+                .fill(c(t.surface_elevated))
+                .border(t.panel_border_width, c(t.border))
+                .child(list);
+            (AnchorAlign::Left, 200.0, 100.0, wrap_menu_panel(id, menu, t))
         }
     };
 

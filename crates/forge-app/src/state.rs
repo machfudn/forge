@@ -17,7 +17,10 @@ use forge_core::git::{
     UnpushedTagInfo, WorktreeInfo,
 };
 use forge_core::system::AvailableEditor;
-use forge_core::terminal::TerminalManager;
+use forge_core::terminal::{
+    resolve_shell_profiles, ShellIconKind, ShellProfile,
+    TerminalEvent, TerminalManager, TerminalSettings,
+};
 use forge_core::updater::{AppUpdateInfo, TargetPackageMode, UpdateApplyResult, UpdateChannel};
 use forge_i18n::{I18n, Locale};
 use forge_theme::{ForgeTokens, Skin, ThemeMode};
@@ -213,6 +216,9 @@ pub enum DropdownId {
     PullMessageBranch,
     ConventionalType,
     TerminalShell,
+    TerminalLaunch,
+    TerminalTabContext,
+    TerminalPaneContext,
     CommitAutocomplete,
 }
 
@@ -436,6 +442,7 @@ pub enum SettingsTab {
     Safety,
     Updates,
     Ai,
+    Terminal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -491,10 +498,176 @@ pub enum ConfirmAction {
     HardResetReflog,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SplitDirection {
+    #[default]
+    Horizontal, // side-by-side (left | right)
+    Vertical,   // stacked (top / bottom)
+}
+
+#[derive(Debug, Clone)]
+pub enum TerminalPaneNode {
+    Leaf {
+        pane_id: String,
+    },
+    Split {
+        direction: SplitDirection,
+        ratio: f32,
+        first: Box<TerminalPaneNode>,
+        second: Box<TerminalPaneNode>,
+    },
+}
+
+impl TerminalPaneNode {
+    pub fn leaf(pane_id: impl Into<String>) -> Self {
+        Self::Leaf {
+            pane_id: pane_id.into(),
+        }
+    }
+
+    pub fn leaf_ids(&self, out: &mut Vec<String>) {
+        match self {
+            Self::Leaf { pane_id } => out.push(pane_id.clone()),
+            Self::Split { first, second, .. } => {
+                first.leaf_ids(out);
+                second.leaf_ids(out);
+            }
+        }
+    }
+
+    /// Returns ordered `(pane_id, split_direction_before_this_pane)` entries for paired tab rendering.
+    pub fn leaf_entries(&self) -> Vec<(String, Option<SplitDirection>)> {
+        fn walk(
+            node: &TerminalPaneNode,
+            incoming: Option<SplitDirection>,
+            out: &mut Vec<(String, Option<SplitDirection>)>,
+        ) {
+            match node {
+                TerminalPaneNode::Leaf { pane_id } => out.push((pane_id.clone(), incoming)),
+                TerminalPaneNode::Split {
+                    direction,
+                    first,
+                    second,
+                    ..
+                } => {
+                    walk(first, incoming, out);
+                    walk(second, Some(*direction), out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(self, None, &mut out);
+        out
+    }
+
+    pub fn split_leaf(&mut self, target_id: &str, new_id: &str, direction: SplitDirection) -> bool {
+        match self {
+            Self::Leaf { pane_id } if pane_id == target_id => {
+                let existing = pane_id.clone();
+                *self = Self::Split {
+                    direction,
+                    ratio: 0.5,
+                    first: Box::new(Self::Leaf { pane_id: existing }),
+                    second: Box::new(Self::Leaf {
+                        pane_id: new_id.to_string(),
+                    }),
+                };
+                true
+            }
+            Self::Split { first, second, .. } => {
+                first.split_leaf(target_id, new_id, direction)
+                    || second.split_leaf(target_id, new_id, direction)
+            }
+            _ => false,
+        }
+    }
+
+    /// Removes `target_id` from a split tree, collapsing the parent Split into its sibling.
+    /// Returns `true` if `target_id` was removed.
+    pub fn remove_leaf(&mut self, target_id: &str) -> bool {
+        match self {
+            Self::Split { first, second, .. } => {
+                if matches!(first.as_ref(), Self::Leaf { pane_id } if pane_id == target_id) {
+                    let sibling = (**second).clone();
+                    *self = sibling;
+                    return true;
+                }
+                if matches!(second.as_ref(), Self::Leaf { pane_id } if pane_id == target_id) {
+                    let sibling = (**first).clone();
+                    *self = sibling;
+                    return true;
+                }
+                first.remove_leaf(target_id) || second.remove_leaf(target_id)
+            }
+            Self::Leaf { .. } => false,
+        }
+    }
+
+    pub fn set_ratio_at_path(&mut self, path: &[bool], ratio: f32) {
+        match self {
+            Self::Split {
+                ratio: cur,
+                first,
+                second,
+                ..
+            } => {
+                if let Some((&go_second, rest)) = path.split_first() {
+                    if go_second {
+                        second.set_ratio_at_path(rest, ratio);
+                    } else {
+                        first.set_ratio_at_path(rest, ratio);
+                    }
+                } else {
+                    *cur = ratio.clamp(0.15, 0.85);
+                }
+            }
+            Self::Leaf { .. } => {}
+        }
+    }
+
+    pub fn ratio_at_path(&self, path: &[bool]) -> f32 {
+        match self {
+            Self::Split {
+                ratio,
+                first,
+                second,
+                ..
+            } => {
+                if let Some((&go_second, rest)) = path.split_first() {
+                    if go_second {
+                        second.ratio_at_path(rest)
+                    } else {
+                        first.ratio_at_path(rest)
+                    }
+                } else {
+                    *ratio
+                }
+            }
+            Self::Leaf { .. } => 0.5,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TerminalPaneState {
+    pub id: String,
+    pub shell_profile_id: String,
+    pub shell_label: String,
+    pub icon_kind: ShellIconKind,
+    pub cwd: String,
+    pub title: String,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub cols: u16,
+    pub rows: u16,
+    pub hovered_link: Option<forge_core::terminal::TermLink>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TerminalTabState {
     pub id: String,
     pub title: String,
+    pub custom_title: Option<String>,
     pub cwd: String,
     pub running: bool,
     pub active_cmd: String,
@@ -503,6 +676,33 @@ pub struct TerminalTabState {
     pub history_idx: isize,
     pub exit_code: Option<i32>,
     pub shell_kind: String,
+    pub root: TerminalPaneNode,
+    pub focused_pane_id: String,
+}
+
+impl TerminalTabState {
+    pub fn pane_ids(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        self.root.leaf_ids(&mut out);
+        out
+    }
+
+    pub fn display_title(&self, panes: &HashMap<String, TerminalPaneState>) -> String {
+        if let Some(ref custom) = self.custom_title {
+            if !custom.trim().is_empty() {
+                return custom.clone();
+            }
+        }
+        if let Some(pane) = panes.get(&self.focused_pane_id) {
+            if !pane.title.trim().is_empty() {
+                return pane.title.clone();
+            }
+            if !pane.shell_label.trim().is_empty() {
+                return pane.shell_label.clone();
+            }
+        }
+        self.title.clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -788,15 +988,33 @@ pub struct ForgeAppState {
     // Terminal Drawer
     pub terminal_open: bool,
     pub terminal_maximized: bool,
+    pub terminal_focused: bool,
     pub terminal_shell: String,
     pub terminal_input: String,
     pub terminal_input_edit: rune::TextEdit,
     pub terminal_search_open: bool,
     pub terminal_search_edit: rune::TextEdit,
+    pub terminal_search_case_sensitive: bool,
+    pub terminal_search_match_idx: usize,
+    pub terminal_search_match_count: usize,
     pub terminal_lines: Vec<String>,
     pub terminal_tabs: Vec<TerminalTabState>,
+    pub terminal_panes: HashMap<String, TerminalPaneState>,
     pub active_terminal_idx: usize,
+    pub terminal_next_seq: u64,
+    pub terminal_settings: TerminalSettings,
+    pub terminal_cached_profiles: Vec<ShellProfile>,
+    pub terminal_renaming_tab: Option<usize>,
+    pub terminal_rename_edit: rune::TextEdit,
+    pub terminal_custom_label_edit: rune::TextEdit,
+    pub terminal_custom_path_edit: rune::TextEdit,
+    pub terminal_custom_args_edit: rune::TextEdit,
+    pub terminal_font_family_edit: rune::TextEdit,
+    pub terminal_tab_ctx_idx: Option<usize>,
+    pub terminal_pane_ctx_pane_id: Option<String>,
     pub terminal_manager: Arc<TerminalManager>,
+    pub terminal_pty_tx: std::sync::mpsc::Sender<TerminalEvent>,
+    pub terminal_pty_rx: Arc<std::sync::Mutex<std::sync::mpsc::Receiver<TerminalEvent>>>,
     pub terminal_event_rx: Option<Arc<std::sync::Mutex<std::sync::mpsc::Receiver<TerminalBgMsg>>>>,
 
     // Overlays: Dropdowns, Popovers, Context Menu, Command Palette
@@ -995,6 +1213,7 @@ impl Default for ForgeAppState {
     fn default() -> Self {
         let data_dir = app_data_dir();
         let (bg_tx, bg_rx) = std::sync::mpsc::channel();
+        let (pty_tx, pty_rx) = std::sync::mpsc::channel();
         Self {
             repo_name: "forge-desktop".into(),
             repo_path: ".".into(),
@@ -1126,15 +1345,20 @@ impl Default for ForgeAppState {
 
             terminal_open: false,
             terminal_maximized: false,
+            terminal_focused: false,
             terminal_shell: if cfg!(windows) { "powershell".into() } else { "bash".into() },
             terminal_input: String::new(),
             terminal_input_edit: rune::TextEdit::default(),
             terminal_search_open: false,
             terminal_search_edit: rune::TextEdit::default(),
+            terminal_search_case_sensitive: false,
+            terminal_search_match_idx: 0,
+            terminal_search_match_count: 0,
             terminal_lines: Vec::new(),
             terminal_tabs: vec![TerminalTabState {
                 id: "term-1".into(),
-                title: "Terminal (1)".into(),
+                title: "Terminal 1".into(),
+                custom_title: None,
                 cwd: ".".into(),
                 running: false,
                 active_cmd: String::new(),
@@ -1143,9 +1367,25 @@ impl Default for ForgeAppState {
                 history_idx: -1,
                 exit_code: None,
                 shell_kind: if cfg!(windows) { "powershell".into() } else { "bash".into() },
+                root: TerminalPaneNode::leaf("pane-1"),
+                focused_pane_id: "pane-1".into(),
             }],
+            terminal_panes: HashMap::new(),
             active_terminal_idx: 0,
+            terminal_next_seq: 2,
+            terminal_settings: TerminalSettings::default(),
+            terminal_cached_profiles: Vec::new(),
+            terminal_renaming_tab: None,
+            terminal_rename_edit: rune::TextEdit::default(),
+            terminal_custom_label_edit: rune::TextEdit::default(),
+            terminal_custom_path_edit: rune::TextEdit::default(),
+            terminal_custom_args_edit: rune::TextEdit::default(),
+            terminal_font_family_edit: rune::TextEdit::default(),
+            terminal_tab_ctx_idx: None,
+            terminal_pane_ctx_pane_id: None,
             terminal_manager: Arc::new(TerminalManager::new()),
+            terminal_pty_tx: pty_tx,
+            terminal_pty_rx: Arc::new(std::sync::Mutex::new(pty_rx)),
             terminal_event_rx: None,
 
             open_dropdown: None,
@@ -1367,6 +1607,11 @@ impl ForgeAppState {
         state.history_files_h = prefs.history_files_h.clamp(56.0, 320.0);
         state.history_files_stacked = prefs.history_files_stacked;
         state.terminal_height = prefs.terminal_height.clamp(140.0, 640.0);
+        state.terminal_settings = prefs.terminal.clone().normalized();
+        if let Some(ref ff) = state.terminal_settings.font_family {
+            set_text_edit(&mut state.terminal_font_family_edit, ff);
+        }
+        state.refresh_shell_profiles();
         if !prefs.history_column_order.is_empty() {
             state.history_column_order = prefs.history_column_order.clone();
         }
@@ -1411,6 +1656,7 @@ impl ForgeAppState {
         self.prefs.history_files_h = self.history_files_h;
         self.prefs.history_files_stacked = self.history_files_stacked;
         self.prefs.terminal_height = self.terminal_height;
+        self.prefs.terminal = self.terminal_settings.clone().normalized();
         self.prefs.history_column_order = self.history_column_order.clone();
         self.prefs.history_show_author = self.history_show_author;
         self.prefs.history_show_date = self.history_show_date;
@@ -2579,9 +2825,178 @@ impl ForgeAppState {
         self.terminal_tabs.get_mut(self.active_terminal_idx)
     }
 
+    pub fn refresh_shell_profiles(&mut self) {
+        self.terminal_cached_profiles = resolve_shell_profiles(&self.terminal_settings);
+        if let Some(def) = self.terminal_cached_profiles.iter().find(|p| p.is_default) {
+            self.terminal_shell = def.id.clone();
+        }
+    }
+
+    pub fn refresh_shell_profiles_if_needed(&mut self) {
+        if self.terminal_cached_profiles.is_empty() {
+            self.refresh_shell_profiles();
+        }
+    }
+
+    /// Zero-I/O profile lookup strictly from `terminal_cached_profiles`.
+    /// Safe to call inside `view()` and hot keyboard/render paths.
+    pub fn cached_profile(&self, requested_id: Option<&str>) -> ShellProfile {
+        if let Some(id) = requested_id {
+            if let Some(found) = self.terminal_cached_profiles.iter().find(|p| p.id == id) {
+                return found.clone();
+            }
+        }
+        if let Some(ref pref) = self.terminal_settings.default_shell_id {
+            if let Some(found) = self.terminal_cached_profiles.iter().find(|p| &p.id == pref) {
+                return found.clone();
+            }
+        }
+        if let Some(def) = self.terminal_cached_profiles.iter().find(|p| p.is_default) {
+            return def.clone();
+        }
+        if let Some(first) = self.terminal_cached_profiles.first() {
+            return first.clone();
+        }
+        ShellProfile {
+            id: "default".into(),
+            label: if cfg!(windows) {
+                "PowerShell".into()
+            } else {
+                "Shell".into()
+            },
+            path: if cfg!(windows) {
+                "powershell.exe".into()
+            } else {
+                "/bin/sh".into()
+            },
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            icon_kind: ShellIconKind::Terminal,
+            font_family: None,
+            is_default: true,
+            is_custom: false,
+        }
+    }
+
+    pub fn available_shell_profiles(&self) -> &[ShellProfile] {
+        &self.terminal_cached_profiles
+    }
+
+    pub fn next_terminal_seq(&mut self) -> u64 {
+        let id = self.terminal_next_seq;
+        self.terminal_next_seq = self.terminal_next_seq.wrapping_add(1);
+        id
+    }
+
+    pub fn active_terminal_pane_id(&self) -> Option<String> {
+        self.active_terminal_tab()
+            .map(|t| t.focused_pane_id.clone())
+    }
+
+    pub fn spawn_terminal_pane(
+        &mut self,
+        pane_id: String,
+        profile_id: Option<&str>,
+        cwd_override: Option<String>,
+    ) {
+        if self.terminal_cached_profiles.is_empty() {
+            self.refresh_shell_profiles();
+        }
+        let profile = self.cached_profile(profile_id);
+        let cwd = cwd_override
+            .filter(|c| !c.is_empty() && c != ".")
+            .or_else(|| {
+                (!self.repo_path.is_empty() && self.repo_path != ".")
+                    .then(|| self.repo_path.clone())
+            })
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| ".".into())
+            });
+
+        let pane = TerminalPaneState {
+            id: pane_id.clone(),
+            shell_profile_id: profile.id.clone(),
+            shell_label: profile.label.clone(),
+            icon_kind: profile.icon_kind,
+            cwd: cwd.clone(),
+            title: profile.label.clone(),
+            running: true,
+            exit_code: None,
+            cols: 96,
+            rows: 16,
+            hovered_link: None,
+        };
+        self.terminal_panes.insert(pane_id.clone(), pane);
+
+        let tx = self.terminal_pty_tx.clone();
+        let waker = self.ui_waker.clone();
+        let (fwd_tx, fwd_rx) = std::sync::mpsc::channel::<TerminalEvent>();
+        let tx_fwd = tx.clone();
+        let waker_fwd = waker.clone();
+        std::thread::spawn(move || {
+            while let Ok(ev) = fwd_rx.recv() {
+                let is_exit = matches!(ev, TerminalEvent::Exited { .. });
+                let _ = tx_fwd.send(ev);
+                if let Some(ref w) = waker_fwd {
+                    w();
+                }
+                if is_exit {
+                    break;
+                }
+            }
+        });
+
+        let scrollback = self.terminal_settings.scrollback_lines.clamp(1000, 50_000);
+        let mgr = Arc::clone(&self.terminal_manager);
+        let pid_bg = pane_id;
+        std::thread::spawn(move || {
+            match mgr.spawn_session(&pid_bg, &profile, &cwd, 96, 16, scrollback, fwd_tx) {
+                Ok(()) => {
+                    let _ = tx.send(TerminalEvent::Wake { session_id: pid_bg });
+                }
+                Err(_) => {
+                    let _ = tx.send(TerminalEvent::Exited {
+                        session_id: pid_bg,
+                        exit_code: -1,
+                    });
+                }
+            }
+            if let Some(ref w) = waker {
+                w();
+            }
+        });
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+    }
+
+    pub fn ensure_active_terminal_started(&mut self) {
+        if self.terminal_tabs.is_empty() {
+            self.add_terminal_tab_with_profile(None);
+            return;
+        }
+        let pane_id = self.terminal_tabs[self.active_terminal_idx].focused_pane_id.clone();
+        if !self.terminal_manager.has_session(&pane_id) {
+            let requested = self.terminal_tabs[self.active_terminal_idx].shell_kind.clone();
+            let req_opt = if requested.is_empty() {
+                None
+            } else {
+                Some(requested.as_str())
+            };
+            self.spawn_terminal_pane(pane_id, req_opt, None);
+        }
+    }
+
     pub fn add_terminal_tab(&mut self) {
-        let next_num = self.terminal_tabs.len() + 1;
-        let id = format!("term-{}-{}", next_num, self.terminal_tabs.iter().map(|t| t.lines.len()).sum::<usize>());
+        self.add_terminal_tab_with_profile(None);
+    }
+
+    pub fn add_terminal_tab_with_profile(&mut self, profile_id: Option<&str>) {
+        self.refresh_shell_profiles_if_needed();
+        let seq = self.next_terminal_seq();
+        let tab_id = format!("term-{seq}");
+        let pane_id = format!("pane-{seq}");
+        let profile = self.cached_profile(profile_id);
         let cwd = if !self.repo_path.is_empty() && self.repo_path != "." {
             self.repo_path.clone()
         } else {
@@ -2590,32 +3005,248 @@ impl ForgeAppState {
                 .unwrap_or_else(|_| ".".into())
         };
         self.terminal_tabs.push(TerminalTabState {
-            id,
-            title: format!("Terminal ({next_num})"),
-            cwd,
-            running: false,
+            id: tab_id,
+            title: profile.label.clone(),
+            custom_title: None,
+            cwd: cwd.clone(),
+            running: true,
             active_cmd: String::new(),
             lines: Vec::new(),
             cmd_history: Vec::new(),
             history_idx: -1,
             exit_code: None,
-            shell_kind: self.terminal_shell.clone(),
+            shell_kind: profile.id.clone(),
+            root: TerminalPaneNode::leaf(pane_id.clone()),
+            focused_pane_id: pane_id.clone(),
         });
         self.active_terminal_idx = self.terminal_tabs.len() - 1;
+        self.terminal_focused = true;
+        self.spawn_terminal_pane(pane_id, Some(&profile.id), Some(cwd));
+    }
+
+    pub fn split_active_terminal_pane(&mut self, direction: SplitDirection) {
+        let Some(tab) = self.terminal_tabs.get(self.active_terminal_idx) else {
+            return;
+        };
+        let target_pane = tab.focused_pane_id.clone();
+        let inherited_profile = self
+            .terminal_panes
+            .get(&target_pane)
+            .map(|p| p.shell_profile_id.clone());
+        let inherited_cwd = self
+            .terminal_panes
+            .get(&target_pane)
+            .map(|p| p.cwd.clone());
+
+        let seq = self.next_terminal_seq();
+        let new_pane_id = format!("pane-{seq}");
+        if let Some(tab_mut) = self.terminal_tabs.get_mut(self.active_terminal_idx) {
+            if tab_mut.root.split_leaf(&target_pane, &new_pane_id, direction) {
+                tab_mut.focused_pane_id = new_pane_id.clone();
+            }
+        }
+        self.terminal_focused = true;
+        self.spawn_terminal_pane(
+            new_pane_id,
+            inherited_profile.as_deref(),
+            inherited_cwd,
+        );
+    }
+
+    pub fn close_terminal_pane(&mut self, pane_id: &str) {
+        let _ = self.terminal_manager.kill_session(pane_id);
+        self.terminal_panes.remove(pane_id);
+        let tab_idx = self.active_terminal_idx;
+        let should_close_tab = if let Some(tab) = self.terminal_tabs.get_mut(tab_idx) {
+            let ids = tab.pane_ids();
+            if ids.len() <= 1 {
+                true
+            } else {
+                let removed = tab.root.remove_leaf(pane_id);
+                if removed && tab.focused_pane_id == pane_id {
+                    let remaining = tab.pane_ids();
+                    if let Some(first) = remaining.first() {
+                        tab.focused_pane_id = first.clone();
+                    }
+                }
+                false
+            }
+        } else {
+            false
+        };
+        if should_close_tab {
+            if self.terminal_tabs.len() > 1 {
+                self.close_terminal_tab(tab_idx);
+            } else {
+                self.terminal_open = false;
+                self.terminal_focused = false;
+            }
+        }
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+    }
+
+    pub fn focus_terminal_pane(&mut self, pane_id: &str) {
+        if let Some(tab) = self.terminal_tabs.get_mut(self.active_terminal_idx) {
+            if tab.pane_ids().iter().any(|id| id == pane_id) {
+                tab.focused_pane_id = pane_id.to_string();
+                self.terminal_focused = true;
+                self.terminal_revision = self.terminal_revision.wrapping_add(1);
+            }
+        }
+    }
+
+    pub fn focus_adjacent_terminal_pane(&mut self, delta: isize) {
+        let Some(tab) = self.terminal_tabs.get(self.active_terminal_idx) else {
+            return;
+        };
+        let ids = tab.pane_ids();
+        if ids.len() <= 1 {
+            return;
+        }
+        let cur = ids
+            .iter()
+            .position(|id| id == &tab.focused_pane_id)
+            .unwrap_or(0);
+        let next = ((cur as isize + delta).rem_euclid(ids.len() as isize)) as usize;
+        let next_id = ids[next].clone();
+        self.focus_terminal_pane(&next_id);
+    }
+
+    pub fn rename_terminal_tab(&mut self, idx: usize, new_title: String) {
+        if let Some(tab) = self.terminal_tabs.get_mut(idx) {
+            let trimmed = new_title.trim().to_string();
+            tab.custom_title = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
+        }
+        self.terminal_renaming_tab = None;
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+    }
+
+    pub fn update_terminal_search(&mut self) {
+        let Some(pane_id) = self.active_terminal_pane_id() else {
+            return;
+        };
+        let query = self.terminal_search_edit.text.clone();
+        let (idx, count) = self.terminal_manager.set_search(
+            &pane_id,
+            &query,
+            self.terminal_search_case_sensitive,
+        );
+        self.terminal_search_match_idx = idx;
+        self.terminal_search_match_count = count;
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+    }
+
+    pub fn navigate_terminal_search(&mut self, forward: bool) {
+        let Some(pane_id) = self.active_terminal_pane_id() else {
+            return;
+        };
+        let (idx, count) = self.terminal_manager.search_navigate(&pane_id, forward);
+        self.terminal_search_match_idx = idx;
+        self.terminal_search_match_count = count;
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+    }
+
+    pub fn set_default_shell_profile(&mut self, id: String) {
+        self.terminal_settings.default_shell_id = Some(id);
+        self.refresh_shell_profiles();
+        self.persist_prefs();
+    }
+
+    pub fn add_custom_shell_profile(&mut self) {
+        let label = self.terminal_custom_label_edit.text.trim().to_string();
+        let path = self.terminal_custom_path_edit.text.trim().to_string();
+        if label.is_empty() || path.is_empty() {
+            self.set_status("Profile label and executable path are required", true);
+            return;
+        }
+        let args: Vec<String> = self
+            .terminal_custom_args_edit
+            .text
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
+        let slug = label
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>();
+        let id = format!("custom-{slug}-{}", self.next_terminal_seq());
+        self.terminal_settings.custom_profiles.push(ShellProfile {
+            id,
+            label,
+            path: path.clone(),
+            args,
+            env: std::collections::BTreeMap::new(),
+            icon_kind: ShellProfile::icon_for_path(&path),
+            font_family: None,
+            is_default: false,
+            is_custom: true,
+        });
+        set_text_edit(&mut self.terminal_custom_label_edit, "");
+        set_text_edit(&mut self.terminal_custom_path_edit, "");
+        set_text_edit(&mut self.terminal_custom_args_edit, "");
+        self.refresh_shell_profiles();
+        self.persist_prefs();
+        self.set_status("Added custom shell profile", false);
+    }
+
+    pub fn remove_custom_shell_profile(&mut self, id: &str) {
+        self.terminal_settings.custom_profiles.retain(|p| p.id != id);
+        if self.terminal_settings.default_shell_id.as_deref() == Some(id) {
+            self.terminal_settings.default_shell_id = None;
+        }
+        self.refresh_shell_profiles();
+        self.persist_prefs();
+    }
+
+    pub fn pane_effective_font(&self, pane_id: &str) -> (String, bool) {
+        let requested = self
+            .terminal_panes
+            .get(pane_id)
+            .map(|p| p.shell_profile_id.as_str());
+        let profile = self.cached_profile(requested);
+        forge_core::terminal::resolve_effective_font_family(&self.terminal_settings, &profile)
+    }
+
+    pub fn active_terminal_effective_font(&self) -> (String, bool) {
+        if let Some(pid) = self.active_terminal_pane_id() {
+            self.pane_effective_font(&pid)
+        } else {
+            let profile = self.cached_profile(None);
+            forge_core::terminal::resolve_effective_font_family(&self.terminal_settings, &profile)
+        }
+    }
+
+    pub fn apply_terminal_font_family_override(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        self.terminal_settings.font_family = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
+        set_text_edit(&mut self.terminal_font_family_edit, trimmed);
+        self.persist_prefs();
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
     }
 
     pub fn close_terminal_tab(&mut self, idx: usize) {
         if self.terminal_tabs.len() <= 1 || idx >= self.terminal_tabs.len() {
             return;
         }
-        let tab_id = self.terminal_tabs[idx].id.clone();
-        if self.terminal_tabs[idx].running {
-            let _ = self.terminal_manager.kill_session(&tab_id);
+        let pane_ids = self.terminal_tabs[idx].pane_ids();
+        for pid in &pane_ids {
+            let _ = self.terminal_manager.kill_session(pid);
+            self.terminal_panes.remove(pid);
         }
         self.terminal_tabs.remove(idx);
         if self.active_terminal_idx >= self.terminal_tabs.len() {
             self.active_terminal_idx = self.terminal_tabs.len() - 1;
         }
+        self.terminal_revision = self.terminal_revision.wrapping_add(1);
     }
 
     pub fn select_terminal_tab(&mut self, idx: usize) {
@@ -2639,6 +3270,9 @@ impl ForgeAppState {
     }
 
     pub fn clear_active_terminal(&mut self) {
+        if let Some(pane_id) = self.active_terminal_pane_id() {
+            self.terminal_manager.clear_screen(&pane_id);
+        }
         if let Some(tab) = self.active_terminal_tab_mut() {
             tab.lines.clear();
         }
@@ -2647,15 +3281,17 @@ impl ForgeAppState {
     }
 
     pub fn kill_active_terminal(&mut self) {
-        if let Some(tab) = self.terminal_tabs.get_mut(self.active_terminal_idx) {
-            if tab.running {
-                let _ = self.terminal_manager.kill_session(&tab.id);
-                tab.running = false;
-                tab.exit_code = Some(130);
-                tab.lines.push("\x1b[33m[killed]\x1b[0m".to_string());
-                self.terminal_lines = tab.lines.clone();
-                self.terminal_revision = self.terminal_revision.wrapping_add(1);
+        if let Some(pane_id) = self.active_terminal_pane_id() {
+            let _ = self.terminal_manager.kill_session(&pane_id);
+            if let Some(pane) = self.terminal_panes.get_mut(&pane_id) {
+                pane.running = false;
+                pane.exit_code = Some(130);
             }
+        }
+        if let Some(tab) = self.terminal_tabs.get_mut(self.active_terminal_idx) {
+            tab.running = false;
+            tab.exit_code = Some(130);
+            self.terminal_revision = self.terminal_revision.wrapping_add(1);
         }
     }
 
@@ -2713,103 +3349,19 @@ impl ForgeAppState {
         }
     }
 
-    pub fn run_terminal_cmd_async(&mut self, cmd: &str, waker: Option<rune::Waker>) {
+    pub fn run_terminal_cmd_async(&mut self, cmd: &str, _waker: Option<rune::Waker>) {
         let cmd = cmd.trim().to_string();
         if cmd.is_empty() {
             return;
         }
-        if self.terminal_tabs.is_empty() {
-            self.add_terminal_tab();
+        self.ensure_active_terminal_started();
+        if let Some(pane_id) = self.active_terminal_pane_id() {
+            let payload = format!("{cmd}\r");
+            if let Err(e) = self.terminal_manager.write_bytes(&pane_id, payload.as_bytes()) {
+                self.set_status(format!("Terminal write failed: {e}"), true);
+            }
         }
-        let idx = self.active_terminal_idx.min(self.terminal_tabs.len() - 1);
-        let tab = &mut self.terminal_tabs[idx];
-        if tab.running {
-            return;
-        }
-        let tab_id = tab.id.clone();
-        let repo = if tab.cwd.is_empty() || tab.cwd == "." {
-            self.repo_path.clone()
-        } else {
-            tab.cwd.clone()
-        };
-        tab.cmd_history.retain(|c| c != &cmd);
-        tab.cmd_history.insert(0, cmd.clone());
-        tab.cmd_history.truncate(50);
-        tab.history_idx = -1;
-        tab.running = true;
-        tab.active_cmd = cmd.clone();
-        tab.exit_code = None;
-        if let Some(first) = cmd.split_whitespace().next() {
-            tab.title = first.to_string();
-        }
-        tab.lines.push(format!("\x1b[36m$ {cmd}\x1b[0m"));
-        if tab.lines.len() > 400 {
-            let drain = tab.lines.len() - 400;
-            tab.lines.drain(..drain);
-        }
-        self.terminal_lines = tab.lines.clone();
         self.terminal_revision = self.terminal_revision.wrapping_add(1);
-
-        let (bg_tx, bg_rx) = if let Some(existing) = &self.terminal_event_rx {
-            let _ = existing;
-            // Create a dedicated sender? Keep one shared channel! Let's create if missing, else wait:
-            // we only have Receiver stored, so let's keep a fresh channel per run or store Sender too.
-            std::sync::mpsc::channel()
-        } else {
-            std::sync::mpsc::channel()
-        };
-        self.terminal_event_rx = Some(Arc::new(std::sync::Mutex::new(bg_rx)));
-
-        let manager = Arc::clone(&self.terminal_manager);
-        let shell_kind = tab.shell_kind.clone();
-        let cmd_exec = cmd.clone();
-        let is_git_cmd = cmd.to_ascii_lowercase().starts_with("git ")
-            || cmd.to_ascii_lowercase().starts_with("gh ");
-
-        std::thread::spawn(move || {
-            let (ev_tx, ev_rx) = std::sync::mpsc::channel();
-            let ev_tx_bg = bg_tx.clone();
-            let tab_id_reader = tab_id.clone();
-            let waker_reader = waker.clone();
-            let reader_handle = std::thread::spawn(move || {
-                while let Ok(ev) = ev_rx.recv() {
-                    if let forge_core::terminal::TerminalEvent::Output(out) = ev {
-                        let _ = ev_tx_bg.send(TerminalBgMsg::Output {
-                            tab_id: tab_id_reader.clone(),
-                            text: out.text,
-                        });
-                        if let Some(w) = &waker_reader {
-                            w();
-                        }
-                    }
-                }
-            });
-
-            match manager.exec_command_with_shell(
-                &tab_id,
-                &cmd_exec,
-                &repo,
-                Some(shell_kind.as_str()),
-                Some(ev_tx),
-            ) {
-                Ok(res) => {
-                    let _ = reader_handle.join();
-                    let _ = bg_tx.send(TerminalBgMsg::Exit {
-                        tab_id,
-                        exit_code: res.exit_code,
-                        cwd: res.cwd,
-                        is_git_cmd,
-                    });
-                }
-                Err(e) => {
-                    let _ = reader_handle.join();
-                    let _ = bg_tx.send(TerminalBgMsg::Error { tab_id, error: e });
-                }
-            }
-            if let Some(w) = waker {
-                w();
-            }
-        });
     }
 
     pub fn toggle_amend_mode(&mut self) {
@@ -2927,6 +3479,53 @@ impl ForgeAppState {
     pub fn poll_background_tasks(&mut self) -> bool {
         let mut changed = false;
         let mut need_refresh_repo = false;
+
+        let mut drained_pty = Vec::new();
+        if let Ok(rx) = self.terminal_pty_rx.lock() {
+            while let Ok(ev) = rx.try_recv() {
+                drained_pty.push(ev);
+            }
+        }
+        if !drained_pty.is_empty() {
+            changed = true;
+            for ev in drained_pty {
+                match ev {
+                    TerminalEvent::Wake { .. } => {
+                        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+                    }
+                    TerminalEvent::TitleChanged { session_id, title } => {
+                        if let Some(pane) = self.terminal_panes.get_mut(&session_id) {
+                            if !title.trim().is_empty() {
+                                pane.title = title;
+                            } else {
+                                pane.title = pane.shell_label.clone();
+                            }
+                        }
+                        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+                    }
+                    TerminalEvent::CwdChanged { session_id, cwd } => {
+                        if let Some(pane) = self.terminal_panes.get_mut(&session_id) {
+                            pane.cwd = cwd.clone();
+                        }
+                        self.terminal_manager
+                            .set_cwd(&session_id, std::path::PathBuf::from(cwd));
+                        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+                    }
+                    TerminalEvent::Bell { .. } => {}
+                    TerminalEvent::ClipboardStore { .. } => {}
+                    TerminalEvent::Exited {
+                        session_id,
+                        exit_code,
+                    } => {
+                        if let Some(pane) = self.terminal_panes.get_mut(&session_id) {
+                            pane.running = false;
+                            pane.exit_code = Some(exit_code);
+                        }
+                        self.terminal_revision = self.terminal_revision.wrapping_add(1);
+                    }
+                }
+            }
+        }
 
         let mut drained_term = Vec::new();
         if let Some(rx_arc) = &self.terminal_event_rx {

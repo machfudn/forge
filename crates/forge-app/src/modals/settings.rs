@@ -38,6 +38,13 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 control_btn_icon("settings-tab-ai", Icon::Sparkles, s.i18n.t(s.locale, "wsModal.settings.tabAi"), s.settings_tab == SettingsTab::Ai, t)
                     .on_press(|s: &mut ForgeAppState| s.settings_tab = SettingsTab::Ai),
             )
+            .child(
+                control_btn_icon("settings-tab-terminal", Icon::Terminal, s.i18n.t(s.locale, "wsModal.settings.tabTerminal"), s.settings_tab == SettingsTab::Terminal, t)
+                    .on_press(|s: &mut ForgeAppState| {
+                        s.refresh_shell_profiles();
+                        s.settings_tab = SettingsTab::Terminal;
+                    }),
+            )
     } else {
         col()
             .w(182.0)
@@ -68,6 +75,14 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 control_btn_icon("settings-tab-ai", Icon::Sparkles, s.i18n.t(s.locale, "wsModal.settings.tabAi"), s.settings_tab == SettingsTab::Ai, t)
                     .w_full()
                     .on_press(|s: &mut ForgeAppState| s.settings_tab = SettingsTab::Ai),
+            )
+            .child(
+                control_btn_icon("settings-tab-terminal", Icon::Terminal, s.i18n.t(s.locale, "wsModal.settings.tabTerminal"), s.settings_tab == SettingsTab::Terminal, t)
+                    .w_full()
+                    .on_press(|s: &mut ForgeAppState| {
+                        s.refresh_shell_profiles();
+                        s.settings_tab = SettingsTab::Terminal;
+                    }),
             )
     };
 
@@ -1084,6 +1099,255 @@ pub fn settings_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                             el().size(1.0, 1.0)
                         }),
                 );
+        }
+        SettingsTab::Terminal => {
+            let profiles = s.terminal_cached_profiles.clone();
+            let mut profile_list = col().w_full().gap(6.0);
+            for p in &profiles {
+                let pid = p.id.clone();
+                let pid_del = p.id.clone();
+                let is_def = p.is_default;
+                let mut item = row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(8.0)
+                    .px(10.0)
+                    .py(7.0)
+                    .radius(t.radius_sm)
+                    .fill(if is_def { c(t.bg_selected) } else { c(t.surface_elevated) })
+                    .border(1.0, if is_def { c(t.accent) } else { c(t.border_muted) })
+                    .child(
+                        col()
+                            .min_w(0.0)
+                            .grow(1.0)
+                            .gap(2.0)
+                            .child(
+                                row()
+                                    .gap(6.0)
+                                    .items_center()
+                                    .child(text(p.label.clone()).font(type_::BODY).color(c(t.text))),
+                            )
+                            .child(
+                                text(p.path.clone())
+                                    .font(type_::LABEL)
+                                    .color(c(t.text_muted))
+                                    .truncate_middle(),
+                            ),
+                    );
+                let mut btns = row().gap(6.0).items_center();
+                if !is_def {
+                    btns = btns.child(
+                        secondary_btn(format!("term-def-{}", p.id), "Set Default", t)
+                            .on_press(move |s: &mut ForgeAppState| s.set_default_shell_profile(pid.clone())),
+                    );
+                } else {
+                    btns = btns.child(text("Default").font(type_::LABEL).color(c(t.text_accent)));
+                }
+                if p.is_custom {
+                    btns = btns.child(
+                        secondary_btn(format!("term-del-{}", p.id), "Remove", t)
+                            .on_press(move |s: &mut ForgeAppState| s.remove_custom_shell_profile(&pid_del)),
+                    );
+                }
+                item = item.child(btns);
+                profile_list = profile_list.child(item);
+            }
+
+            let cur_style = s.terminal_settings.cursor_style;
+            let cursor_row = row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    control_btn("term-cursor-block", "Block", cur_style == forge_core::terminal::TerminalCursorStyle::Block, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.cursor_style = forge_core::terminal::TerminalCursorStyle::Block;
+                            s.persist_prefs();
+                        }),
+                )
+                .child(
+                    control_btn("term-cursor-bar", "Bar", cur_style == forge_core::terminal::TerminalCursorStyle::Bar, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.cursor_style = forge_core::terminal::TerminalCursorStyle::Bar;
+                            s.persist_prefs();
+                        }),
+                )
+                .child(
+                    control_btn("term-cursor-underline", "Underline", cur_style == forge_core::terminal::TerminalCursorStyle::Underline, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.cursor_style = forge_core::terminal::TerminalCursorStyle::Underline;
+                            s.persist_prefs();
+                        }),
+                );
+
+            let (effective_font, is_auto_font) = s.active_terminal_effective_font();
+            let font_badge_label = if is_auto_font {
+                format!("Auto: {effective_font}")
+            } else {
+                format!("Override: {effective_font}")
+            };
+            let font_family_row = col()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .gap(6.0)
+                        .items_center()
+                        .child(
+                            text(font_badge_label)
+                                .font(type_::LABEL)
+                                .color(c(if is_auto_font { t.text_muted } else { t.text_accent })),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .items_center()
+                        .child(
+                            input_box(
+                                forge_text_input(
+                                    &s.terminal_font_family_edit,
+                                    "term-font-family-input",
+                                    "Leave empty to auto-detect from system profile",
+                                    12.0,
+                                    t,
+                                )
+                                .on_edit(|s: &mut ForgeAppState| &mut s.terminal_font_family_edit)
+                                .on_submit(|s: &mut ForgeAppState, _tx| {
+                                    let val = s.terminal_font_family_edit.text.clone();
+                                    s.apply_terminal_font_family_override(&val);
+                                }),
+                                false,
+                                t,
+                            )
+                            .grow(1.0),
+                        )
+                        .child(
+                            secondary_btn("term-font-apply", "Apply", t).on_press(
+                                |s: &mut ForgeAppState| {
+                                    let val = s.terminal_font_family_edit.text.clone();
+                                    s.apply_terminal_font_family_override(&val);
+                                },
+                            ),
+                        )
+                        .child(
+                            secondary_btn("term-font-auto", "Auto", t).on_press(
+                                |s: &mut ForgeAppState| {
+                                    s.apply_terminal_font_family_override("");
+                                },
+                            ),
+                        ),
+                );
+
+            let font_size_row = row()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    secondary_btn("term-fs-dec", "−", t).on_press(|s: &mut ForgeAppState| {
+                        s.terminal_settings.font_size = (s.terminal_settings.font_size - 1.0).clamp(10.0, 22.0);
+                        s.persist_prefs();
+                    }),
+                )
+                .child(
+                    text(format!("{:.0} px", s.terminal_settings.font_size))
+                        .font(type_::BODY)
+                        .color(c(t.text)),
+                )
+                .child(
+                    secondary_btn("term-fs-inc", "+", t).on_press(|s: &mut ForgeAppState| {
+                        s.terminal_settings.font_size = (s.terminal_settings.font_size + 1.0).clamp(10.0, 22.0);
+                        s.persist_prefs();
+                    }),
+                );
+
+            let scrollback_row = row()
+                .gap(6.0)
+                .flex_wrap()
+                .items_center()
+                .child(
+                    control_btn("term-sb-1k", "1,000", s.terminal_settings.scrollback_lines == 1000, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.scrollback_lines = 1000;
+                            s.persist_prefs();
+                        }),
+                )
+                .child(
+                    control_btn("term-sb-5k", "5,000", s.terminal_settings.scrollback_lines == 5000, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.scrollback_lines = 5000;
+                            s.persist_prefs();
+                        }),
+                )
+                .child(
+                    control_btn("term-sb-10k", "10,000", s.terminal_settings.scrollback_lines == 10_000, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.scrollback_lines = 10_000;
+                            s.persist_prefs();
+                        }),
+                )
+                .child(
+                    control_btn("term-sb-50k", "50,000", s.terminal_settings.scrollback_lines == 50_000, t)
+                        .on_press(|s: &mut ForgeAppState| {
+                            s.terminal_settings.scrollback_lines = 50_000;
+                            s.persist_prefs();
+                        }),
+                );
+
+            panel = panel
+                .child(
+                    text(s.i18n.t(s.locale, "wsModal.settings.tabTerminalDesc"))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted)),
+                )
+                .child(text("Shell Profiles").font(type_::TITLE).color(c(t.text)))
+                .child(profile_list)
+                .child(text("Add Custom Profile").font(type_::TITLE).color(c(t.text)))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .items_center()
+                        .child(
+                            input_box(
+                                forge_text_input(&s.terminal_custom_label_edit, "term-custom-label", "Label (e.g. Git Bash)", 12.0, t)
+                                    .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_label_edit),
+                                false,
+                                t,
+                            )
+                            .grow(1.0),
+                        )
+                        .child(
+                            input_box(
+                                forge_text_input(&s.terminal_custom_path_edit, "term-custom-path", "Executable path", 12.0, t)
+                                    .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_path_edit),
+                                false,
+                                t,
+                            )
+                            .grow(1.5),
+                        )
+                        .child(
+                            input_box(
+                                forge_text_input(&s.terminal_custom_args_edit, "term-custom-args", "Args (optional)", 12.0, t)
+                                    .on_edit(|s: &mut ForgeAppState| &mut s.terminal_custom_args_edit),
+                                false,
+                                t,
+                            )
+                            .grow(1.0),
+                        )
+                        .child(
+                            secondary_btn("term-custom-add", "Add", t)
+                                .on_press(|s: &mut ForgeAppState| s.add_custom_shell_profile()),
+                        ),
+                )
+                .child(text("Cursor Style").font(type_::TITLE).color(c(t.text)))
+                .child(cursor_row)
+                .child(text("Font Family").font(type_::TITLE).color(c(t.text)))
+                .child(font_family_row)
+                .child(text("Font Size").font(type_::TITLE).color(c(t.text)))
+                .child(font_size_row)
+                .child(text("Scrollback Lines").font(type_::TITLE).color(c(t.text)))
+                .child(scrollback_row);
         }
     }
 

@@ -467,7 +467,13 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
                     s.i18n.t(s.locale, "app.tooltip.terminalToggle"),
                     t,
                 )
-                .on_press(|s: &mut ForgeAppState| s.terminal_open = !s.terminal_open),
+                .on_press(|s: &mut ForgeAppState| {
+                    s.terminal_open = !s.terminal_open;
+                    if s.terminal_open {
+                        s.ensure_active_terminal_started();
+                        s.terminal_focused = true;
+                    }
+                }),
             )
             .child(
                 secondary_btn_tooltip("cmd-palette-btn", shortcut_label, cmd_palette_tip, false, t)
@@ -1133,8 +1139,10 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
         return s.close_overlays();
     }
 
-    // Command Palette: Ctrl+K or Ctrl+Shift+P (Svelte handleGlobalKeydown parity)
-    if (matches_cmd_key(e, 'k') && !e.mods.shift) || (matches_cmd_key(e, 'p') && e.mods.shift) {
+    // Command Palette: Ctrl+K (unless terminal is focused, where Ctrl+K clears terminal) or Ctrl+Shift+P
+    if (matches_cmd_key(e, 'k') && !e.mods.shift && !s.terminal_focused)
+        || (matches_cmd_key(e, 'p') && e.mods.shift)
+    {
         s.open_dropdown = None;
         s.context_menu.open = false;
         s.command_palette_open = !s.command_palette_open;
@@ -1172,18 +1180,30 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    // Alt+1..9: Switch terminal tabs
+    // Alt+1..9: Switch terminal tabs; Alt+Arrows: Focus adjacent split pane
     if e.mods.alt && !e.mods.ctrl && !e.mods.cmd && s.terminal_open && no_modal {
-        if let Key::Text(txt) = &e.key {
-            if let Some(ch) = txt.chars().next() {
-                if ('1'..='9').contains(&ch) && txt.len() == 1 {
-                    let idx = (ch as usize) - ('1' as usize);
-                    if idx < s.terminal_tabs.len() {
-                        s.select_terminal_tab(idx);
-                        return true;
+        match &e.key {
+            Key::Text(txt) => {
+                if let Some(ch) = txt.chars().next() {
+                    if ('1'..='9').contains(&ch) && txt.len() == 1 {
+                        let idx = (ch as usize) - ('1' as usize);
+                        if idx < s.terminal_tabs.len() {
+                            s.select_terminal_tab(idx);
+                            s.ensure_active_terminal_started();
+                            return true;
+                        }
                     }
                 }
             }
+            Key::Left | Key::Up => {
+                s.focus_adjacent_terminal_pane(-1);
+                return true;
+            }
+            Key::Right | Key::Down => {
+                s.focus_adjacent_terminal_pane(1);
+                return true;
+            }
+            _ => {}
         }
     }
 
@@ -1200,10 +1220,33 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // Ctrl+` : Toggle Terminal Drawer (only when a repo is active)
-        if matches_cmd_key(e, '`') && has_repo {
+        if matches_cmd_key(e, '`') && !e.mods.shift && has_repo {
             s.terminal_open = !s.terminal_open;
             if s.terminal_open {
-                tx.focus_when_shown("term-cmd-input", true);
+                s.ensure_active_terminal_started();
+                s.terminal_focused = true;
+                if let Some(pid) = s.active_terminal_pane_id() {
+                    tx.focus_when_shown(format!("term-pane-{pid}"), true);
+                }
+            } else {
+                s.terminal_focused = false;
+            }
+            return true;
+        }
+        // Ctrl+Shift+` or Ctrl+Shift+T : New terminal tab
+        if ((matches_cmd_key(e, '`') || matches_cmd_key(e, 't')) && e.mods.shift) && has_repo {
+            s.terminal_open = true;
+            s.add_terminal_tab();
+            if let Some(pid) = s.active_terminal_pane_id() {
+                tx.focus_when_shown(format!("term-pane-{pid}"), true);
+            }
+            return true;
+        }
+        // Ctrl+Shift+5 : Split terminal pane right
+        if matches_cmd_key(e, '5') && e.mods.shift && s.terminal_open && no_modal {
+            s.split_active_terminal_pane(crate::state::SplitDirection::Horizontal);
+            if let Some(pid) = s.active_terminal_pane_id() {
+                tx.focus_when_shown(format!("term-pane-{pid}"), true);
             }
             return true;
         }
@@ -1220,13 +1263,18 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
         // Ctrl+F : Find in Terminal / History / Diff
         if matches_cmd_key(e, 'f') && !e.mods.shift && no_modal {
             if s.terminal_open
-                && (s.terminal_input_edit.focused || s.terminal_search_edit.focused)
+                && (s.terminal_focused || s.terminal_search_edit.focused)
             {
                 s.terminal_search_open = !s.terminal_search_open;
                 if s.terminal_search_open {
                     tx.focus_when_shown("term-search-input", true);
                 } else {
                     crate::utils::set_text_edit(&mut s.terminal_search_edit, "");
+                    if let Some(pid) = s.active_terminal_pane_id() {
+                        s.terminal_manager.clear_search(&pid);
+                    }
+                    s.terminal_search_match_idx = 0;
+                    s.terminal_search_match_count = 0;
                 }
                 return true;
             }
@@ -1244,21 +1292,19 @@ fn handle_global_key(s: &mut ForgeAppState, e: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
         }
-        // Terminal Drawer chords: Ctrl+L (clear), Ctrl+C (kill), Ctrl+PageUp/PageDown (tabs)
+        // Terminal Drawer chords: Ctrl+K/L (clear), Ctrl+W (close pane), Ctrl+PageUp/PageDown (tabs)
         if s.terminal_open && no_modal {
-            if matches_cmd_key(e, 'l')
+            if (matches_cmd_key(e, 'k') || matches_cmd_key(e, 'l'))
                 && !e.mods.shift
-                && (s.terminal_input_edit.focused || s.terminal_search_edit.focused)
+                && (s.terminal_focused || s.terminal_search_edit.focused)
             {
                 s.clear_active_terminal();
                 return true;
             }
-            if matches_cmd_key(e, 'c')
-                && !e.mods.shift
-                && s.terminal_input_edit.focused
-                && s.active_terminal_tab().is_some_and(|t| t.running)
-            {
-                s.kill_active_terminal();
+            if matches_cmd_key(e, 'w') && !e.mods.shift && s.terminal_focused {
+                if let Some(pid) = s.active_terminal_pane_id() {
+                    s.close_terminal_pane(&pid);
+                }
                 return true;
             }
             if e.key == Key::PageDown {
@@ -4085,5 +4131,66 @@ mod tests {
         state::clear_app_log_file_at(&log_path);
         assert!(state::read_recent_app_logs_from_path(&log_path, 10).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn terminal_split_creates_paired_tabs_and_collapses_on_close() {
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut state = sample_repo_state();
+        state.terminal_open = true;
+        state.terminal_panes.insert(
+            "pane-1".into(),
+            state::TerminalPaneState {
+                id: "pane-1".into(),
+                shell_profile_id: "pwsh".into(),
+                shell_label: "PowerShell 7".into(),
+                icon_kind: forge_core::terminal::ShellIconKind::PowerShell,
+                cwd: ".".into(),
+                title: "PowerShell 7".into(),
+                running: true,
+                exit_code: None,
+                cols: 80,
+                rows: 24,
+                hovered_link: None,
+            },
+        );
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.frame(1.0 / 60.0);
+
+        // Single tab initially, no split group container
+        assert!(rt.find("term-tab-0").is_some());
+        assert!(rt.find("term-tab-group-0").is_none());
+
+        // Split right -> paired tab group appears with 2 visible pane tabs + mini headers
+        rt.update(|s, _| {
+            s.split_active_terminal_pane(state::SplitDirection::Horizontal);
+        });
+        rt.frame(1.0 / 60.0);
+        let pane_ids = rt.state.terminal_tabs[0].pane_ids();
+        assert_eq!(pane_ids.len(), 2);
+        assert!(rt.find("term-tab-group-0").is_some());
+        for pid in &pane_ids {
+            assert!(
+                rt.find(&format!("term-tab-pane-{pid}")).is_some(),
+                "expected visible tab entry for split pane {pid}"
+            );
+            assert!(
+                rt.find(&format!("term-pane-hdr-{pid}")).is_some(),
+                "expected mini header for split pane {pid}"
+            );
+        }
+
+        // Closing one split pane collapses back to a normal single tab
+        let close_id = pane_ids[1].clone();
+        rt.update(|s, _| {
+            s.close_terminal_pane(&close_id);
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.terminal_tabs[0].pane_ids().len(), 1);
+        assert!(rt.find("term-tab-group-0").is_none());
+        assert!(rt.find("term-tab-0").is_some());
     }
 }

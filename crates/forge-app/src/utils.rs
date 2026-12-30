@@ -28,6 +28,7 @@ pub struct AppPrefs {
     pub history_files_h: f32,
     pub history_files_stacked: bool,
     pub terminal_height: f32,
+    pub terminal: forge_core::terminal::TerminalSettings,
     pub history_column_order: Vec<String>,
     pub history_show_author: bool,
     pub history_show_date: bool,
@@ -69,6 +70,7 @@ impl Default for AppPrefs {
             history_files_h: 136.0,
             history_files_stacked: false,
             terminal_height: 240.0,
+            terminal: forge_core::terminal::TerminalSettings::default(),
             history_column_order: vec![
                 "graph".into(),
                 "commit".into(),

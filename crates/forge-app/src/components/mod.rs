@@ -7,6 +7,7 @@ pub mod image_diff;
 pub mod modal;
 pub mod option_card;
 pub mod terminal_drawer;
+pub mod terminal_view;
 pub mod toast;
 
 use crate::state::{c, ForgeAppState};
