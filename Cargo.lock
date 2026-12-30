@@ -1026,6 +1026,7 @@ dependencies = [
  "crossterm",
  "directories",
  "forge-core",
+ "forge-i18n",
  "open",
  "ratatui",
  "serde_json",
