@@ -179,19 +179,141 @@ pub fn diff_file_badge_key(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Formats an ISO/RFC3339 or unix-like git date string into a compact relative label.
-pub fn format_relative_time(raw: &str, is_id: bool) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
+/// Returns the current Unix timestamp truncated to whole minutes (used as a memoization bucket).
+pub fn current_unix_minute() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 60) as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ParsedDateTime {
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    has_time: bool,
+    offset_secs: Option<i64>,
+}
+
+fn parse_two_digits(s: &str, start: usize) -> Option<i64> {
+    let slice = s.get(start..start + 2)?;
+    if !slice.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    // Try parsing YYYY-MM-DD HH:MM:SS or RFC3339 date prefix
+    slice.parse::<i64>().ok()
+}
+
+fn parse_iso_parts(s: &str) -> Option<ParsedDateTime> {
+    let s = s.trim();
+    if s.len() < 10 {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year: i64 = s.get(0..4)?.parse().ok()?;
+    let month = parse_two_digits(s, 5)?;
+    let day = parse_two_digits(s, 8)?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+
+    let mut hour = 0;
+    let mut minute = 0;
+    let mut second = 0;
+    let mut has_time = false;
+    let mut offset_secs = None;
+
+    if s.len() >= 16 && (bytes[10] == b'T' || bytes[10] == b't' || bytes[10] == b' ') {
+        if bytes[13] == b':' {
+            if let (Some(hh), Some(mm)) = (parse_two_digits(s, 11), parse_two_digits(s, 14)) {
+                if hh <= 23 && mm <= 59 {
+                    hour = hh;
+                    minute = mm;
+                    has_time = true;
+
+                    let mut idx = 16;
+                    if s.len() >= 19 && bytes[16] == b':' {
+                        if let Some(ss) = parse_two_digits(s, 17) {
+                            if ss <= 60 {
+                                second = ss;
+                                idx = 19;
+                            }
+                        }
+                    }
+
+                    // Skip optional fractional seconds (e.g. `.123456`).
+                    if idx < s.len() && bytes[idx] == b'.' {
+                        idx += 1;
+                        while idx < s.len() && bytes[idx].is_ascii_digit() {
+                            idx += 1;
+                        }
+                    }
+
+                    let rest = s.get(idx..).unwrap_or("").trim();
+                    if rest.eq_ignore_ascii_case("Z") {
+                        offset_secs = Some(0);
+                    } else if rest.starts_with('+') || rest.starts_with('-') {
+                        let sign = if rest.starts_with('-') { -1 } else { 1 };
+                        let tz = &rest[1..];
+                        let parsed_tz = if tz.len() >= 5 && tz.as_bytes()[2] == b':' {
+                            match (parse_two_digits(tz, 0), parse_two_digits(tz, 3)) {
+                                (Some(th), Some(tm)) if th <= 23 && tm <= 59 => {
+                                    Some(sign * (th * 3600 + tm * 60))
+                                }
+                                _ => None,
+                            }
+                        } else if tz.len() >= 4 {
+                            match (parse_two_digits(tz, 0), parse_two_digits(tz, 2)) {
+                                (Some(th), Some(tm)) if th <= 23 && tm <= 59 => {
+                                    Some(sign * (th * 3600 + tm * 60))
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        };
+                        offset_secs = parsed_tz;
+                    }
+                }
+            }
+        }
+    }
+
+    Some(ParsedDateTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        has_time,
+        offset_secs,
+    })
+}
+
+/// Formats an ISO/RFC3339 or git date string into a compact relative label.
+pub fn format_relative_time(raw: &str, is_id: bool) -> String {
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    format_relative_time_at(raw, now_secs, is_id)
+}
 
-    if let Some(ts) = parse_iso_timestamp_approx(trimmed) {
+/// Deterministic relative formatter using an explicit `now_secs` (UTC epoch seconds).
+pub fn format_relative_time_at(raw: &str, now_secs: i64, is_id: bool) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    if let Some(ts) = parse_iso_timestamp_to_utc(trimmed) {
         let diff = (now_secs - ts).max(0);
         if diff < 60 {
             return if is_id { "baru saja".into() } else { "just now".into() };
@@ -242,25 +364,52 @@ pub fn format_relative_time(raw: &str, is_id: bool) -> String {
     trimmed.chars().take(16).collect()
 }
 
-fn parse_iso_timestamp_approx(s: &str) -> Option<i64> {
-    // Expected prefix: YYYY-MM-DD[T ]HH:MM:SS
-    if s.len() < 10 {
-        return None;
+/// Formats an ISO/RFC3339 or git date string into a locale-aware local datetime label.
+///
+/// - Indonesian (`is_id = true`): `DD-MM-YYYY HH:MM` (or `DD-MM-YYYY` when time is absent)
+/// - English (`is_id = false`): `MM/DD/YYYY HH:MM` (or `MM/DD/YYYY` when time is absent)
+pub fn format_local_datetime(raw: &str, is_id: bool) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
     }
-    let y: i64 = s.get(0..4)?.parse().ok()?;
-    let m: i64 = s.get(5..7)?.parse().ok()?;
-    let d: i64 = s.get(8..10)?.parse().ok()?;
-    let (hh, mm, ss) = if s.len() >= 19 {
-        (
-            s.get(11..13).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0),
-            s.get(14..16).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0),
-            s.get(17..19).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0),
-        )
+    if let Some(p) = parse_iso_parts(trimmed) {
+        return if p.has_time {
+            if is_id {
+                format!(
+                    "{:02}-{:02}-{:04} {:02}:{:02}",
+                    p.day, p.month, p.year, p.hour, p.minute
+                )
+            } else {
+                format!(
+                    "{:02}/{:02}/{:04} {:02}:{:02}",
+                    p.month, p.day, p.year, p.hour, p.minute
+                )
+            }
+        } else if is_id {
+            format!("{:02}-{:02}-{:04}", p.day, p.month, p.year)
+        } else {
+            format!("{:02}/{:02}/{:04}", p.month, p.day, p.year)
+        };
+    }
+    trimmed.chars().take(16).collect()
+}
+
+/// Formats a commit timestamp according to the selected mode (relative vs local) and locale.
+pub fn format_commit_date(raw: &str, relative: bool, is_id: bool) -> String {
+    if relative {
+        format_relative_time(raw, is_id)
     } else {
-        (0, 0, 0)
-    };
-    let days = days_from_civil(y, m, d);
-    Some(days * 86400 + hh * 3600 + mm * 60 + ss)
+        format_local_datetime(raw, is_id)
+    }
+}
+
+fn parse_iso_timestamp_to_utc(s: &str) -> Option<i64> {
+    let p = parse_iso_parts(s)?;
+    let days = days_from_civil(p.year, p.month, p.day);
+    let local_secs = days * 86400 + p.hour * 3600 + p.minute * 60 + p.second;
+    let offset = p.offset_secs.unwrap_or(0);
+    Some(local_secs - offset)
 }
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -499,4 +648,55 @@ pub fn decode_data_url_pixels(data_url: &str) -> Option<rune::Pixels> {
     let raw = decode_base64(payload)?;
     let ext = if meta.contains("svg") { "svg" } else { "png" };
     decode_image_bytes(&raw, ext).map(|d| d.pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_time_respects_timezone_offsets_and_seconds() {
+        // 2026-12-30T08:25:00+07:00 == 2026-12-30T01:25:00Z
+        let commit_wib = "2026-12-30T08:25:00+07:00";
+        let now_30s_later = parse_iso_timestamp_to_utc("2026-12-30T01:25:30Z").unwrap();
+        assert_eq!(format_relative_time_at(commit_wib, now_30s_later, true), "baru saja");
+        assert_eq!(format_relative_time_at(commit_wib, now_30s_later, false), "just now");
+
+        let now_5m_later = parse_iso_timestamp_to_utc("2026-12-30T01:30:00Z").unwrap();
+        assert_eq!(format_relative_time_at(commit_wib, now_5m_later, true), "5 menit lalu");
+        assert_eq!(format_relative_time_at(commit_wib, now_5m_later, false), "5m ago");
+
+        // Negative timezone offset: 2026-12-29T20:25:00-05:00 == 2026-12-30T01:25:00Z
+        let commit_est = "2026-12-29T20:25:00-05:00";
+        assert_eq!(format_relative_time_at(commit_est, now_5m_later, true), "5 menit lalu");
+
+        // Compact offset without colon (+0700)
+        let commit_compact = "2026-12-30T08:25:00+0700";
+        assert_eq!(format_relative_time_at(commit_compact, now_5m_later, false), "5m ago");
+
+        // Slightly in the future (clock skew) clamps to just now / baru saja
+        let now_before = parse_iso_timestamp_to_utc("2026-12-30T01:20:00Z").unwrap();
+        assert_eq!(format_relative_time_at(commit_wib, now_before, true), "baru saja");
+        assert_eq!(format_relative_time_at(commit_wib, now_before, false), "just now");
+    }
+
+    #[test]
+    fn relative_time_parses_16_char_hour_and_minute() {
+        // Previously truncated HH:MM to 00:00 when len < 19
+        let commit_16 = "2026-12-30 08:25";
+        let now_2m_later = parse_iso_timestamp_to_utc("2026-12-30T08:27:00Z").unwrap();
+        assert_eq!(format_relative_time_at(commit_16, now_2m_later, true), "2 menit lalu");
+        assert_eq!(format_relative_time_at(commit_16, now_2m_later, false), "2m ago");
+    }
+
+    #[test]
+    fn local_datetime_formats_by_locale() {
+        let iso = "2026-12-29T11:42:29+07:00";
+        assert_eq!(format_local_datetime(iso, true), "29-12-2026 11:42");
+        assert_eq!(format_local_datetime(iso, false), "12/29/2026 11:42");
+
+        let date_only = "2026-12-29";
+        assert_eq!(format_local_datetime(date_only, true), "29-12-2026");
+        assert_eq!(format_local_datetime(date_only, false), "12/29/2026");
+    }
 }

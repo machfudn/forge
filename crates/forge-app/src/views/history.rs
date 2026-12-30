@@ -12,7 +12,7 @@ use crate::components::{
 };
 use crate::platform::primary_modifier_label;
 use crate::state::{c, ConfirmAction, DiffLineKind, DiffMode, DropdownId, ForgeAppState, ModalKind};
-use crate::utils::{format_relative_time, set_text_edit, split_dir_and_file};
+use crate::utils::{current_unix_minute, format_commit_date, set_text_edit, split_dir_and_file};
 use crate::views::diff::render_syntax_line;
 use forge_core::git::rich_diff::{detect_language, SyntaxLanguage};
 use forge_theme::ForgeTokens;
@@ -40,6 +40,11 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
 
     let search_query = s.history_search_edit.text.trim().to_ascii_lowercase();
     let is_id = matches!(s.locale, forge_i18n::Locale::Id);
+    let time_bucket = if s.history_date_relative {
+        current_unix_minute()
+    } else {
+        0
+    };
     let win_w = win_size.0;
     let show_changes_col = s.history_show_changes && win_w >= 960.0;
     let show_date_col = s.history_show_date && win_w >= 740.0;
@@ -520,11 +525,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                     r = r.child(sha_row);
                 }
                 "date" if show_date_col => {
-                    let date_str = if s.history_date_relative {
-                        format_relative_time(&info.date, is_id)
-                    } else {
-                        info.date.chars().take(16).collect()
-                    };
+                    let date_str = format_commit_date(&info.date, s.history_date_relative, is_id);
                     r = r.child(
                         el().w(110.0)
                             .min_w(0.0)
@@ -575,6 +576,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                                     s.history_show_sha,
                                     s.history_show_changes,
                                     s.history_date_relative,
+                                    time_bucket,
                                     col_order_key.clone(),
                                 ),
                                 (
@@ -624,6 +626,7 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                 s.history_show_sha,
                 s.history_show_changes,
                 s.history_date_relative,
+                time_bucket,
                 col_order_key.clone(),
             ),
             (s.skin as u8, s.theme_mode as u8, s.locale as u8),
@@ -1229,7 +1232,12 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
                         .shrink()
                         .truncate(),
                 )
-                .child(text(d.date.clone()).font(type_::LABEL).color(c(t.text_muted)).shrink_by(0.0));
+                .child(
+                    text(format_commit_date(&d.date, s.history_date_relative, is_id))
+                        .font(type_::LABEL)
+                        .color(c(t.text_muted))
+                        .shrink_by(0.0),
+                );
         }
         if let Some((_, hist_row)) = selected_hist {
             for (pi, psha) in hist_row.info.parents.iter().enumerate() {
