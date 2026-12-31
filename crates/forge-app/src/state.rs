@@ -338,6 +338,7 @@ pub enum ModalKind {
     FileInspect,
     CreateTag,
     RenameTag,
+    PushTags,
     SquashCommits,
     InteractiveRebase,
     RewordCommit,
@@ -348,7 +349,7 @@ pub enum ModalKind {
 }
 
 impl ModalKind {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::OpenRepo,
         Self::CloneRepo,
         Self::InitRepo,
@@ -377,6 +378,7 @@ impl ModalKind {
         Self::FileInspect,
         Self::CreateTag,
         Self::RenameTag,
+        Self::PushTags,
         Self::SquashCommits,
         Self::InteractiveRebase,
         Self::RewordCommit,
@@ -415,6 +417,7 @@ impl ModalKind {
             Self::FileInspect => "inspect.tabBlame",
             Self::CreateTag => "hgModal.titleTag",
             Self::RenameTag => "hgModal.titleRenameTag",
+            Self::PushTags => "hgModal.titlePushTags",
             Self::SquashCommits => "hgModal.titleSquash",
             Self::InteractiveRebase => "interactiveRebase.title",
             Self::RewordCommit => "rewordModal.title",
@@ -724,6 +727,7 @@ pub enum TerminalBgMsg {
 pub enum ToastAction {
     ResolveConflict,
     OpenUpdates,
+    PushTags,
 }
 
 pub struct RepoRefreshSnapshot {
@@ -877,6 +881,7 @@ pub struct ForgeAppState {
     pub tags: Vec<String>,
     pub unpushed_tags: Vec<UnpushedTagInfo>,
     pub pending_local_tags: HashSet<String>,
+    pub push_tags_selected: HashSet<String>,
     pub unpushed_tags_busy: bool,
     pub need_unpushed_tags_check: bool,
     pub warn_remaining_tags_after_push: bool,
@@ -1233,6 +1238,7 @@ impl Default for ForgeAppState {
             tags: Vec::new(),
             unpushed_tags: Vec::new(),
             pending_local_tags: HashSet::new(),
+            push_tags_selected: HashSet::new(),
             unpushed_tags_busy: false,
             need_unpushed_tags_check: false,
             warn_remaining_tags_after_push: false,
@@ -1698,7 +1704,12 @@ impl ForgeAppState {
         if msg.trim().is_empty() {
             return;
         }
-        let duration_secs = if is_error || action == Some(ToastAction::OpenUpdates) {
+        let duration_secs = if is_error
+            || matches!(
+                action,
+                Some(ToastAction::OpenUpdates) | Some(ToastAction::PushTags)
+            )
+        {
             8
         } else {
             6
@@ -4152,17 +4163,13 @@ impl ForgeAppState {
                     match result {
                         Ok(msg) => {
                             bg_refresh_repo = true;
-                            if matches!(op, "fetch" | "pull" | "push" | "force_push") {
+                            if matches!(op, "fetch" | "pull" | "push" | "force_push" | "push_tags") {
                                 if matches!(op, "push" | "force_push") {
                                     self.warn_remaining_tags_after_push = true;
                                 }
                                 self.need_unpushed_tags_check = true;
                             }
                             self.set_status(msg.clone(), false);
-                            if op == "sync_fork" && self.prefs.desktop_notifications && self.ui_waker.is_some() {
-                                let title = self.i18n.t(self.locale, "app.status.syncForkNotifTitle");
-                                forge_core::system::send_desktop_notification(title, &msg);
-                            }
                         }
                         Err(e) => {
                             let _ = op;
@@ -4184,14 +4191,19 @@ impl ForgeAppState {
                         let remote_missing: HashSet<String> =
                             self.unpushed_tags.iter().map(|t| t.name.clone()).collect();
                         self.pending_local_tags.retain(|name| remote_missing.contains(name));
-                        if should_warn && !self.unpushed_tags.is_empty() {
-                            let count = self.unpushed_tags.len().to_string();
-                            let msg = self.i18n.t_with(
-                                self.locale,
-                                "app.status.pushRemainingTags",
-                                &[("count", &count)],
-                            );
-                            self.set_status(msg, false);
+                        if should_warn {
+                            let remaining = self.manual_unpushed_tag_count();
+                            if remaining > 0 {
+                                let count = remaining.to_string();
+                                let msg = self.i18n.t_with(
+                                    self.locale,
+                                    "app.status.pushRemainingTags",
+                                    &[("count", &count)],
+                                );
+                                self.status_message = msg.clone();
+                                self.status_is_error = false;
+                                self.show_toast(msg, false, Some(ToastAction::PushTags));
+                            }
                         }
                     }
                 }
@@ -4289,7 +4301,7 @@ impl ForgeAppState {
                                         "app.status.ciFailedBody",
                                         &[("summary", &head.info.summary)],
                                     );
-                                    forge_core::system::send_desktop_notification(&title, &body);
+                                    self.show_toast(format!("{title}: {body}"), true, None);
                                 }
                             }
                         }
@@ -5502,6 +5514,41 @@ impl ForgeAppState {
         self.push_origin();
     }
 
+    /// Number of unpushed local tags that `git push --follow-tags` on the current branch will push.
+    pub fn effective_follow_tag_count(&self) -> usize {
+        if self.remotes.is_empty() {
+            return 0;
+        }
+        let verified_names: HashSet<&str> = self
+            .unpushed_tags
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        let mut names: HashSet<&str> = self
+            .unpushed_tags
+            .iter()
+            .filter(|t| t.follows_branch_push())
+            .map(|t| t.name.as_str())
+            .collect();
+        for pending in &self.pending_local_tags {
+            if !verified_names.contains(pending.as_str()) {
+                names.insert(pending.as_str());
+            }
+        }
+        names.len()
+    }
+
+    /// Number of unpushed local tags that `--follow-tags` skips (lightweight or not on current branch).
+    pub fn manual_unpushed_tag_count(&self) -> usize {
+        if self.remotes.is_empty() {
+            return 0;
+        }
+        self.unpushed_tags
+            .iter()
+            .filter(|t| !t.follows_branch_push())
+            .count()
+    }
+
     pub fn effective_unpushed_tag_count(&self) -> usize {
         if self.remotes.is_empty() {
             return 0;
@@ -5515,6 +5562,96 @@ impl ForgeAppState {
             names.insert(pending.as_str());
         }
         names.len()
+    }
+
+    pub fn open_push_tags_modal(&mut self) {
+        self.open_dropdown = None;
+        self.modal_error = None;
+        self.push_tags_selected = self
+            .unpushed_tags
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        for pending in &self.pending_local_tags {
+            self.push_tags_selected.insert(pending.clone());
+        }
+        self.active_modal = Some(ModalKind::PushTags);
+    }
+
+    pub fn toggle_push_tag_selection(&mut self, tag: &str) {
+        if self.push_tags_selected.contains(tag) {
+            self.push_tags_selected.remove(tag);
+        } else {
+            self.push_tags_selected.insert(tag.to_string());
+        }
+    }
+
+    pub fn push_selected_tags(&mut self) {
+        if self.sync_busy {
+            return;
+        }
+        let mut tags: Vec<String> = self
+            .unpushed_tags
+            .iter()
+            .map(|t| t.name.clone())
+            .filter(|n| self.push_tags_selected.contains(n))
+            .collect();
+        for pending in &self.pending_local_tags {
+            if self.push_tags_selected.contains(pending) && !tags.contains(pending) {
+                tags.push(pending.clone());
+            }
+        }
+        if tags.is_empty() {
+            self.modal_error = Some(self.i18n.t(self.locale, "hgModal.pushTagsNoneSelected").to_string());
+            return;
+        }
+        self.active_modal = None;
+        self.modal_error = None;
+        self.sync_busy = true;
+        let count_s = tags.len().to_string();
+        let pushing = self.i18n.t_with(self.locale, "app.status.pushingTags", &[("count", &count_s)]);
+        self.set_status(pushing, false);
+        let done_msg = self.i18n.t_with(self.locale, "app.status.pushTagsDone", &[("count", &count_s)]);
+        let repo = self.repo_path.clone();
+        let tx = self.bg_tx.clone();
+        let waker = self.ui_waker.clone();
+        std::thread::spawn(move || {
+            let result = forge_core::git::push_tags(&repo, Some("origin"), &tags, None).map(|_| done_msg);
+            let _ = tx.send(BgTaskMsg::SyncFinished {
+                op: "push_tags",
+                result,
+            });
+            if let Some(w) = waker {
+                w();
+            }
+        });
+    }
+
+    pub fn push_single_tag(&mut self, tag_name: &str) {
+        if self.sync_busy {
+            return;
+        }
+        let tag = tag_name.trim().to_string();
+        if tag.is_empty() {
+            return;
+        }
+        self.sync_busy = true;
+        let pushing = self.i18n.t_with(self.locale, "app.status.pushingTag", &[("tag", &tag)]);
+        self.set_status(pushing, false);
+        let done_msg = self.i18n.t_with(self.locale, "app.status.pushTagDone", &[("tag", &tag)]);
+        let repo = self.repo_path.clone();
+        let tx = self.bg_tx.clone();
+        let waker = self.ui_waker.clone();
+        std::thread::spawn(move || {
+            let result = forge_core::git::push_tags(&repo, Some("origin"), &[tag], None).map(|_| done_msg);
+            let _ = tx.send(BgTaskMsg::SyncFinished {
+                op: "push_tags",
+                result,
+            });
+            if let Some(w) = waker {
+                w();
+            }
+        });
     }
 
     pub fn mark_local_tag_pending(&mut self, tag: &str) {

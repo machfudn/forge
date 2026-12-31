@@ -18,6 +18,8 @@ pub fn toast_banner(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
         c(t.deleted)
     } else if s.toast_action_kind == Some(ToastAction::OpenUpdates) {
         c(t.accent)
+    } else if s.toast_action_kind == Some(ToastAction::PushTags) {
+        c(t.warning)
     } else {
         c(t.added)
     };
@@ -74,6 +76,18 @@ pub fn toast_banner(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
             .on_press(|s: &mut ForgeAppState| {
                 s.dismiss_toast();
                 s.open_settings_modal(SettingsTab::Updates);
+            }),
+        );
+    } else if s.toast_action_kind == Some(ToastAction::PushTags) {
+        actions = actions.child(
+            secondary_btn(
+                "toast-push-tags",
+                s.i18n.t(s.locale, "app.status.pushTagsActionBtn"),
+                t,
+            )
+            .on_press(|s: &mut ForgeAppState| {
+                s.dismiss_toast();
+                s.open_push_tags_modal();
             }),
         );
     }

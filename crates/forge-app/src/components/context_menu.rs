@@ -253,7 +253,10 @@ pub fn open_branch_header_context_menu(s: &mut ForgeAppState, x: f32, y: f32) {
 }
 
 pub fn open_tag_context_menu(s: &mut ForgeAppState, tag_name: &str, x: f32, y: f32) {
-    let items = vec![
+    let has_remote = !s.remotes.is_empty();
+    let is_unpushed = s.unpushed_tags.iter().any(|t| t.name == tag_name)
+        || s.pending_local_tags.contains(tag_name);
+    let mut items = vec![
         ContextMenuItem::Action {
             id: "tag_copy_name".into(),
             label: s.i18n.t(s.locale, "ctx.tag.copyName").into(),
@@ -261,6 +264,17 @@ pub fn open_tag_context_menu(s: &mut ForgeAppState, tag_name: &str, x: f32, y: f
             danger: false,
             disabled: false,
         },
+    ];
+    if has_remote {
+        items.push(ContextMenuItem::Action {
+            id: "tag_push".into(),
+            label: s.i18n.t(s.locale, "ctx.tag.pushTag").into(),
+            shortcut: None,
+            danger: false,
+            disabled: !is_unpushed && !s.unpushed_tags.is_empty(),
+        });
+    }
+    items.extend([
         ContextMenuItem::Action {
             id: "tag_rename".into(),
             label: s.i18n.t(s.locale, "ctx.tag.renameTag").into(),
@@ -277,7 +291,7 @@ pub fn open_tag_context_menu(s: &mut ForgeAppState, tag_name: &str, x: f32, y: f
             danger: true,
             disabled: false,
         },
-    ];
+    ]);
     s.context_menu = ContextMenuState {
         open: true,
         target_label: tag_name.to_string(),
@@ -535,6 +549,11 @@ fn execute_context_action(s: &mut ForgeAppState, action_id: &str, tx: &mut rune:
                 tx.copy(tag.to_string());
                 let msg = s.i18n.t_with(s.locale, "ctx.status.copiedTag", &[("tag", tag)]);
                 s.set_status(msg, false);
+            }
+        }
+        (ContextTarget::Branch(b), "tag_push") => {
+            if let Some(tag) = b.strip_prefix("tag:") {
+                s.push_single_tag(tag);
             }
         }
         (ContextTarget::Branch(b), "tag_rename") => {

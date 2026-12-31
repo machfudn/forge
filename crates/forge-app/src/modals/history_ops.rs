@@ -1,7 +1,7 @@
 use crate::components::icons::Icon;
 use crate::components::modal::modal_frame;
 use crate::components::{
-    badge_pill, forge_multiline_input, forge_text_input, icon_btn, input_box,
+    badge_pill, checkbox_row, forge_multiline_input, forge_text_input, icon_btn, input_box,
     multiline_input_box, secondary_btn,
 };
 use crate::state::{c, ForgeAppState};
@@ -128,6 +128,139 @@ pub fn rename_tag_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
                 Err(e) => s.modal_error = Some(e),
             }
         })),
+        Some(s.i18n.t(s.locale, "common.cancel")),
+        t,
+    )
+}
+
+pub fn push_tags_modal(s: &ForgeAppState, t: ForgeTokens) -> El {
+    let mut list_items: Vec<forge_core::git::UnpushedTagInfo> = s.unpushed_tags.clone();
+    for pending in &s.pending_local_tags {
+        if !list_items.iter().any(|item| &item.name == pending) {
+            list_items.push(forge_core::git::UnpushedTagInfo {
+                name: pending.clone(),
+                is_annotated: true,
+                is_reachable: true,
+            });
+        }
+    }
+    list_items.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut rows_col = col().w_full().gap(6.0);
+    if list_items.is_empty() {
+        rows_col = rows_col.child(
+            text(s.i18n.t(s.locale, "hgModal.pushTagsEmpty"))
+                .font(type_::BODY)
+                .color(c(t.text_muted)),
+        );
+    } else {
+        for (idx, tag_info) in list_items.iter().enumerate() {
+            let tag_name = tag_info.name.clone();
+            let toggle_name = tag_name.clone();
+            let checked = s.push_tags_selected.contains(&tag_name);
+            let kind_badge = if tag_info.is_annotated {
+                badge_pill(
+                    s.i18n.t(s.locale, "hgModal.tagTypeAnnotated"),
+                    t.bg_subtle,
+                    t.text_muted,
+                    t.border_muted,
+                    t,
+                )
+            } else {
+                badge_pill(
+                    s.i18n.t(s.locale, "hgModal.tagTypeLightweight"),
+                    t.warn_bg,
+                    t.warning,
+                    t.border_muted,
+                    t,
+                )
+            };
+            let reach_badge = if tag_info.is_reachable {
+                badge_pill(
+                    s.i18n.t(s.locale, "hgModal.tagOnCurrentBranch"),
+                    t.diff_add_bg,
+                    t.diff_add_text,
+                    t.border_muted,
+                    t,
+                )
+            } else {
+                badge_pill(
+                    s.i18n.t(s.locale, "hgModal.tagOtherBranch"),
+                    t.bg_subtle,
+                    t.text_muted,
+                    t.border_muted,
+                    t,
+                )
+            };
+            rows_col = rows_col.child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(8.0)
+                    .px(6.0)
+                    .py(4.0)
+                    .radius(t.radius_sm)
+                    .fill(c(t.surface))
+                    .border(1.0, c(t.border_muted))
+                    .child(checkbox_row(
+                        format!("push-tag-check-{idx}"),
+                        &tag_name,
+                        checked,
+                        t,
+                        move |s: &mut ForgeAppState| s.toggle_push_tag_selection(&toggle_name),
+                    ))
+                    .child(row().gap(4.0).items_center().shrink_by(0.0).child(kind_badge).child(reach_badge)),
+            );
+        }
+    }
+
+    let selected_count = list_items
+        .iter()
+        .filter(|item| s.push_tags_selected.contains(&item.name))
+        .count();
+    let confirm_label = s.i18n.t_with(
+        s.locale,
+        "hgModal.pushTagsConfirmBtn",
+        &[("count", &selected_count.to_string())],
+    );
+
+    let body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text(s.i18n.t(s.locale, "hgModal.pushTagsDesc"))
+                .font(type_::BODY)
+                .color(c(t.text_muted)),
+        )
+        .child(
+            col()
+                .w_full()
+                .max_h(260.0)
+                .scroll(ScrollSpec::default())
+                .child(rows_col),
+        );
+
+    modal_frame(
+        "push-tags",
+        s.i18n.t(s.locale, "hgModal.titlePushTags"),
+        None,
+        520.0,
+        420.0,
+        body,
+        s.modal_error.as_deref(),
+        if list_items.is_empty() {
+            None
+        } else {
+            Some(&confirm_label)
+        },
+        if list_items.is_empty() {
+            None
+        } else {
+            Some(Box::new(|s: &mut ForgeAppState| {
+                s.push_selected_tags();
+            }))
+        },
         Some(s.i18n.t(s.locale, "common.cancel")),
         t,
     )

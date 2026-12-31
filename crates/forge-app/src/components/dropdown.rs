@@ -350,6 +350,26 @@ pub fn floating_dropdown_overlay(s: &ForgeAppState, t: ForgeTokens) -> Option<El
                         }
                     },
                 ));
+            let unpushed_tags_total = s.effective_unpushed_tag_count();
+            if unpushed_tags_total > 0 && !s.remotes.is_empty() {
+                let count_s = unpushed_tags_total.to_string();
+                let label = s.i18n.t_with(
+                    s.locale,
+                    "app.pushLocalTagsMenu",
+                    &[("count", &count_s)],
+                );
+                menu = menu.child(popover_item(
+                    "sync-push-tags-item",
+                    &label,
+                    Some("tags"),
+                    false,
+                    !has_commits,
+                    t,
+                    |s| {
+                        s.open_push_tags_modal();
+                    },
+                ));
+            }
             if has_upstream_remote {
                 menu = menu.child(popover_item(
                     "sync-fork-item",

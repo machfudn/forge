@@ -36,7 +36,7 @@ pub fn view(s: &ForgeAppState, cx: &mut Cx<ForgeAppState>) -> El {
     let has_repo = s.repo_status.is_some();
     let has_commits = s.repo_status.as_ref().is_some_and(|st| st.has_commits);
     let has_remote = !s.remotes.is_empty();
-    let unpushed_tags_count = s.effective_unpushed_tag_count();
+    let unpushed_tags_count = s.effective_follow_tag_count();
     let tag_word = if unpushed_tags_count == 1 {
         s.i18n.t(s.locale, "app.tagOne")
     } else {

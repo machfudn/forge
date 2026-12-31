@@ -42,6 +42,7 @@ pub fn modal_overlay(kind: ModalKind, s: &ForgeAppState, win_size: (f32, f32), t
         ModalKind::SecretProtection => workspace::secret_protection_modal(s, t),
         ModalKind::CreateTag => history_ops::create_tag_modal(s, t),
         ModalKind::RenameTag => history_ops::rename_tag_modal(s, t),
+        ModalKind::PushTags => history_ops::push_tags_modal(s, t),
         ModalKind::SquashCommits => history_ops::squash_commits_modal(s, t),
         ModalKind::InteractiveRebase => history_ops::interactive_rebase_modal(s, t),
         ModalKind::RewordCommit => history_ops::reword_commit_modal(s, t),

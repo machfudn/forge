@@ -35,10 +35,14 @@ pub fn history_view(s: &ForgeAppState, win_size: (f32, f32), t: ForgeTokens) -> 
     let tag_label = if let Some(tag) = &s.history_selected_tag {
         s.i18n.t_with(s.locale, "uiText.tagFilterActive", &[("tag", tag)])
     } else {
-        {
-    let cnt_s = s.tags.len().to_string();
-    s.i18n.t_with(s.locale, "uiText.tagFilterCount", &[("count", &cnt_s)])
-}
+        let cnt_s = s.tags.len().to_string();
+        let base = s.i18n.t_with(s.locale, "uiText.tagFilterCount", &[("count", &cnt_s)]);
+        let unpushed = s.effective_unpushed_tag_count();
+        if unpushed > 0 {
+            format!("{base} · ↑{unpushed}")
+        } else {
+            base
+        }
     };
 
     let search_query = s.history_search_edit.text.trim().to_ascii_lowercase();
