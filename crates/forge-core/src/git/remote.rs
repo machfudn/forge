@@ -558,6 +558,50 @@ pub fn force_push(
     push_internal(repo, remote, branch, true, move |_| owned)
 }
 
+pub fn push_tags_with<F>(
+    repo: &str,
+    remote: Option<&str>,
+    tag_names: &[String],
+    resolve_creds: F,
+) -> Result<String, String>
+where
+    F: FnOnce(&str) -> Option<(String, String)>,
+{
+    if tag_names.is_empty() {
+        return Ok(String::new());
+    }
+    let mut refspecs = Vec::with_capacity(tag_names.len());
+    for tag_name in tag_names {
+        let valid_tag = validate_remote_name(tag_name)?;
+        refspecs.push(format!("refs/tags/{valid_tag}"));
+    }
+    let snap = RemoteConfigSnapshot::read(repo);
+    let rem = snap.resolve_remote(remote, None)?;
+    let (creds, rewrite_options) = resolve_creds_and_rewrite(&snap, &rem, true, resolve_creds);
+    let borrowed_opts: Vec<(&str, &str)> = rewrite_options
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let creds_ref = creds.as_ref().map(|(u, t)| (u.as_str(), t.as_str()));
+    let mut args: Vec<&str> = Vec::with_capacity(2 + refspecs.len());
+    args.push("push");
+    args.push(&rem);
+    for r in &refspecs {
+        args.push(r.as_str());
+    }
+    cli::run_with_credentials_and_options(repo, &args, creds_ref, &borrowed_opts)
+}
+
+pub fn push_tags(
+    repo: &str,
+    remote: Option<&str>,
+    tag_names: &[String],
+    creds: Option<(&str, &str)>,
+) -> Result<String, String> {
+    let owned = creds.map(|(u, t)| (u.to_string(), t.to_string()));
+    push_tags_with(repo, remote, tag_names, move |_| owned)
+}
+
 pub fn push_tag<F>(
     repo: &str,
     remote: Option<&str>,
@@ -567,22 +611,7 @@ pub fn push_tag<F>(
 where
     F: FnOnce(&str) -> Option<(String, String)>,
 {
-    let valid_tag = validate_remote_name(tag_name)?;
-    let snap = RemoteConfigSnapshot::read(repo);
-    let rem = snap.resolve_remote(remote, None)?;
-    let (creds, rewrite_options) = resolve_creds_and_rewrite(&snap, &rem, true, resolve_creds);
-    let borrowed_opts: Vec<(&str, &str)> = rewrite_options
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    let creds_ref = creds.as_ref().map(|(u, t)| (u.as_str(), t.as_str()));
-    let refspec = format!("refs/tags/{valid_tag}");
-    cli::run_with_credentials_and_options(
-        repo,
-        &["push", &rem, &refspec],
-        creds_ref,
-        &borrowed_opts,
-    )
+    push_tags_with(repo, remote, &[tag_name.to_string()], resolve_creds)
 }
 
 pub fn delete_remote_tag<F>(
@@ -615,6 +644,15 @@ where
 pub struct UnpushedTagInfo {
     pub name: String,
     pub is_annotated: bool,
+    #[serde(default)]
+    pub is_reachable: bool,
+}
+
+impl UnpushedTagInfo {
+    /// Returns true if `git push --follow-tags` on the current branch will push this tag.
+    pub fn follows_branch_push(&self) -> bool {
+        self.is_annotated && self.is_reachable
+    }
 }
 
 fn parse_local_tags_for_each_ref(out: &str) -> Vec<UnpushedTagInfo> {
@@ -633,6 +671,7 @@ fn parse_local_tags_for_each_ref(out: &str) -> Vec<UnpushedTagInfo> {
         tags.push(UnpushedTagInfo {
             name: name.to_string(),
             is_annotated: obj_type == "tag",
+            is_reachable: false,
         });
     }
     tags
@@ -696,9 +735,33 @@ where
     )?;
     let remote_tags = parse_ls_remote_tag_names(&remote_out);
 
+    let reachable_tags: HashSet<String> = cli::run(
+        repo,
+        &[
+            "for-each-ref",
+            "--merged",
+            "HEAD",
+            "--format=%(refname:short)",
+            "refs/tags",
+        ],
+    )
+    .ok()
+    .map(|out| {
+        out.lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default();
+
     let mut unpushed: Vec<UnpushedTagInfo> = local_tags
         .into_iter()
         .filter(|t| !remote_tags.contains(&t.name))
+        .map(|mut t| {
+            t.is_reachable = reachable_tags.contains(&t.name);
+            t
+        })
         .collect();
     unpushed.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(unpushed)
@@ -1237,6 +1300,7 @@ branch.feat.v1.remote origin
             vec![UnpushedTagInfo {
                 name: "v1.0.0".into(),
                 is_annotated: true,
+                is_reachable: true,
             }]
         );
 
@@ -1251,6 +1315,7 @@ branch.feat.v1.remote origin
             vec![UnpushedTagInfo {
                 name: "v1.0.1-lw".into(),
                 is_annotated: false,
+                is_reachable: true,
             }]
         );
 
@@ -1261,8 +1326,13 @@ branch.feat.v1.remote origin
             vec![UnpushedTagInfo {
                 name: "v1.0.1-lw".into(),
                 is_annotated: false,
+                is_reachable: true,
             }]
         );
+
+        // Push lightweight tag explicitly
+        push_tags(local_str, Some("origin"), &["v1.0.1-lw".into()], None).unwrap();
+        assert!(list_unpushed_tags(local_str, Some("origin"), None).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
     }
